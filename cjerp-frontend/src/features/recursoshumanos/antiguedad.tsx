@@ -54,7 +54,7 @@ export default function AntiguedadPage() {
       setDiasConsultados(dias);
     } catch (e) {
       setFilas([]);
-      setError(getHttpErrorMessage(e));
+      setError(getHttpErrorMessage(e, "No se pudo consultar la antigüedad."));
     } finally {
       setCargando(false);
     }
