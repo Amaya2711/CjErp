@@ -6,12 +6,12 @@ import { setSessionNotice } from "./sessionNotice";
 const productionApiBaseUrl = "https://cjerp-production.up.railway.app/api";
 
 /**
- * Desarrollo: el backend local (puerto 5015) en el mismo host desde el que se abrió la app,
- * así funciona también al abrirla en el celular por la IP de la PC.
+ * Desarrollo: "/api" en el mismo origen; el servidor de Vite lo reenvía al backend local (puerto 5015, ver vite.config.ts),
+ * así funciona también al abrirla en el celular por la IP de la PC sin abrir puertos ni configurar CORS.
  * Producción / app empaquetada: VITE_API_BASE_URL o el backend de Railway.
  */
 export const API_BASE_URL: string = import.meta.env.DEV
-  ? import.meta.env.VITE_API_BASE_URL?.trim() || `http://${window.location.hostname}:5015/api`
+  ? import.meta.env.VITE_API_BASE_URL?.trim() || "/api"
   : import.meta.env.VITE_API_BASE_URL?.trim() || productionApiBaseUrl;
 
 type AppConfig = AxiosRequestConfig & { skipAuthRedirect?: boolean };

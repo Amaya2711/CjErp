@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { getErrorMessage, useSession } from "@cjerp/shared";
 import { consultarDespachos, type DespachoLinea, type OrigenDespacho } from "../api/despachosApi";
-import LineaDespacho from "./LineaDespacho";
+import { claveLinea, usePreparados } from "../preparados";
 
 type Grupo = { clave: string; nroSolicitud: string; site: string; proyecto: string; esNuevo: boolean; lineas: DespachoLinea[] };
 
 export default function DespachosPage() {
   const { user, logout } = useSession();
+  const navigate = useNavigate();
+  const { items } = usePreparados();
   const [lineas, setLineas] = useState<DespachoLinea[]>([]);
   const [filtro, setFiltro] = useState("");
   const [origen, setOrigen] = useState<OrigenDespacho>("");
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
-  const [aviso, setAviso] = useState("");
-  const [abierta, setAbierta] = useState<string | null>(null);
 
   const cargar = useCallback(async (solicitudes?: string, origenSel: OrigenDespacho = "") => {
     setCargando(true);
@@ -78,34 +79,27 @@ export default function DespachosPage() {
       >
         <option value="">Todas (nuevo y antiguo)</option>
         <option value="NUEVO">Solo sistema nuevo</option>
-        <option value="ANTIGUO">Solo sistema antiguo (lectura)</option>
+        <option value="ANTIGUO">Solo sistema antiguo</option>
       </select>
 
-      {aviso && <p className="ok" role="status">{aviso}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {cargando && <p>Cargando…</p>}
       {!cargando && !error && grupos.length === 0 && <p>No hay despachos pendientes.</p>}
 
       {grupos.map((g) => (
         <section key={g.clave} className="card-grupo">
-          <button type="button" className="grupo-cab" onClick={() => setAbierta(abierta === g.clave ? null : g.clave)}>
+          <button type="button" className="grupo-cab" onClick={() => navigate(`/solicitud/${encodeURIComponent(g.nroSolicitud)}`)}>
             <span>
               <strong>Solicitud {g.nroSolicitud}</strong>
               <small>{g.site}{g.proyecto ? ` · ${g.proyecto}` : ""}</small>
             </span>
-            <span className="chip">{g.esNuevo ? "Nuevo" : "Antiguo · lectura"} · {g.lineas.length} {g.lineas.length === 1 ? "línea" : "líneas"}</span>
+            <span className="chip">
+              {g.esNuevo ? "Nuevo" : "Antiguo"} · {g.lineas.length} {g.lineas.length === 1 ? "línea" : "líneas"}
+              {g.lineas.filter((l) => items.some((i) => i.clave === claveLinea(l.nroSolicitud, l.posicion))).length > 0 &&
+                ` · ${g.lineas.filter((l) => items.some((i) => i.clave === claveLinea(l.nroSolicitud, l.posicion))).length} en resumen`}{" "}
+              ›
+            </span>
           </button>
-          {abierta === g.clave &&
-            g.lineas.map((l) => (
-              <LineaDespacho
-                key={`${l.nroSolicitud}-${l.posicion}`}
-                linea={l}
-                onListo={(mensaje) => {
-                  setAviso(mensaje);
-                  void cargar(filtro, origen);
-                }}
-              />
-            ))}
         </section>
       ))}
     </main>

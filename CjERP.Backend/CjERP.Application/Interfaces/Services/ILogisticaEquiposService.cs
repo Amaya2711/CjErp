@@ -158,6 +158,19 @@ public interface ILogisticaEquiposService
         string? buscar,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Empleados con usuario activo que pueden validar un despacho (se excluye al que despacha).</summary>
+    Task<IEnumerable<LogisticaDespachoValidadorDto>> ListarValidadoresDespachoAsync(
+        string? buscar,
+        int? excluirIdEmpleado,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Comprueba la clave del validador elegido (distinto de quien despacha). Lanza InvalidOperationException si no es valida.</summary>
+    Task ValidarValidadorDespachoAsync(
+        int idValidador,
+        string? clave,
+        int? idEmpleadoDespachador,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Despacha lineas (estado 3/4 -> 5): stock Despachado -> Enviado; la diferencia de cantidad vuelve a Disponible.</summary>
     Task<LogisticaDespachoGrabarResultDto> GrabarDespachoAsync(
         LogisticaDespachoGrabarDto request,

@@ -26,13 +26,25 @@ public class SegRolMenuPermisoService : ISegRolMenuPermisoService
     {
         using var connection = CreateConnection();
 
-        var result = await connection.QueryAsync<SegRolMenuPermisoDto>(
-            "dbo.sp_SegRolMenuPermiso_ListarPorRol",
-            new { IdRol = idRol },
-            commandType: CommandType.StoredProcedure
-        );
+        // Consulta directa: sp_SegRolMenuPermiso_ListarPorRol está roto en la BD (usa SegMenu.Orden/Estado, que no existen;
+        // las columnas reales son OrdenMenu/EsActivo). Mismo criterio: menús asignados al rol (SegRolMenu) + sus acciones.
+        const string sql = @"
+            SELECT rm.IdRol, m.IdMenu, m.NombreMenu, m.CodigoMenu, m.Ruta, m.IdMenuPadre, m.OrdenMenu AS Orden,
+                   ISNULL(p.PuedeVer, 0)      AS PuedeVer,
+                   ISNULL(p.PuedeCrear, 0)    AS PuedeCrear,
+                   ISNULL(p.PuedeEditar, 0)   AS PuedeEditar,
+                   ISNULL(p.PuedeEliminar, 0) AS PuedeEliminar,
+                   ISNULL(p.PuedeAprobar, 0)  AS PuedeAprobar,
+                   ISNULL(p.PuedeExportar, 0) AS PuedeExportar,
+                   p.IdRolMenuPermiso,
+                   CAST(CASE WHEN rm.Estado = 1 AND ISNULL(p.Estado, 1) = 1 THEN 1 ELSE 0 END AS bit) AS Estado
+            FROM dbo.SegRolMenu rm
+            INNER JOIN dbo.SegMenu m ON m.IdMenu = rm.IdMenu AND m.EsActivo = 1
+            LEFT JOIN dbo.SegRolMenuPermiso p ON p.IdRol = rm.IdRol AND p.IdMenu = rm.IdMenu
+            WHERE rm.IdRol = @IdRol
+            ORDER BY m.OrdenMenu, m.IdMenu;";
 
-        return result;
+        return await connection.QueryAsync<SegRolMenuPermisoDto>(sql, new { IdRol = idRol });
     }
 
     public async Task<SegRolMenuPermisoDto?> ObtenerAsync(int idRol, int idMenu)

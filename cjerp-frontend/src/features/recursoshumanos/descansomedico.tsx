@@ -109,8 +109,16 @@ export default function DescansoMedicoPage() {
   const [bloqueados, setBloqueados] = useState<Set<string>>(new Set());
   const bloqueado = useCallback((clave: string) => bloqueados.has(clave), [bloqueados]);
 
-  const tabsVisibles = TABS.filter((item) => !bloqueado(item.permiso));
-  const [tab, setTab] = useState<DescansoTab>("ingreso");
+  // La pestaña Aprobar y el botón Aprobar están ocultos por defecto: requieren permiso explícito o acceso total.
+  const [permitidos, setPermitidos] = useState<Set<string>>(new Set());
+  const accesoTotal = hasFullPageActionAccess(getAuthUser());
+  const permitido = useCallback((clave: string) => accesoTotal || permitidos.has(clave), [accesoTotal, permitidos]);
+
+  // Sin perfil ADMIN/SISTEMAS solo se ven las pestañas Reporte y Mis pendientes.
+  const tabsVisibles = TABS.filter(
+    (item) => !bloqueado(item.permiso) && (accesoTotal || item.key === "reporte" || item.key === "pendientes"),
+  );
+  const [tab, setTab] = useState<DescansoTab>(() => (hasFullPageActionAccess(getAuthUser()) ? "ingreso" : "pendientes"));
   const tabActivo = tabsVisibles.some((item) => item.key === tab) ? tab : (tabsVisibles[0]?.key ?? "ingreso");
   const [conteoEtapas, setConteoEtapas] = useState<Record<number, number>>({});
   const etapasVisibles = ETAPAS.filter((item) => !bloqueado(item.permiso));
@@ -136,6 +144,8 @@ export default function DescansoMedicoPage() {
     fechaInicio && fechaFin && fechaFin >= fechaInicio
       ? Math.round((new Date(`${fechaFin}T00:00:00`).getTime() - new Date(`${fechaInicio}T00:00:00`).getTime()) / 86_400_000) + 1
       : 0;
+
+  const puedeAprobar = permitido("button.aprobar");
 
   useEffect(() => {
     const authUser = getAuthUser();
@@ -167,6 +177,16 @@ export default function DescansoMedicoPage() {
           }
         });
         setBloqueados(restringidos);
+
+        // Permiso explícito: fila activa con ver y ejecutar.
+        const concedidos = new Set<string>();
+        conjuntos.flat().forEach((permiso) => {
+          const clave = permiso.claveAccion?.trim().toLowerCase();
+          if (clave && permiso.idEmpleado && permiso.esActivo && permiso.puedeVer && permiso.puedeEjecutar) {
+            concedidos.add(clave);
+          }
+        });
+        setPermitidos(concedidos);
       } catch {
         // Sin acceso a la tabla de permisos no se bloquea nada.
       }
@@ -220,10 +240,15 @@ export default function DescansoMedicoPage() {
         // Solo lo que le toca validar al usuario que ingresó (1er/2do/3er validador del empleado).
         lista = await listarDescansos({ soloMios: true });
       } else {
-        lista =
-          tabActivo === "ingreso"
-            ? await listarDescansos({ idEmpleadoCj: Number(idEmpleado) })
-            : await listarDescansos();
+        if (tabActivo === "ingreso") {
+          lista = await listarDescansos({ idEmpleadoCj: Number(idEmpleado) });
+        } else if (accesoTotal) {
+          lista = await listarDescansos();
+        } else {
+          // Reporte sin perfil ADMIN: solo los descansos del propio empleado (codEmp = EmpleadoCj).
+          const propio = Math.trunc(Number(getAuthUser()?.codEmp ?? 0));
+          lista = Number.isFinite(propio) && propio > 0 ? await listarDescansos({ idEmpleadoCj: propio }) : [];
+        }
       }
       setDescansos(lista);
       setSeleccionados(new Set());
@@ -233,7 +258,7 @@ export default function DescansoMedicoPage() {
     } finally {
       setDescansosLoading(false);
     }
-  }, [tabActivo, etapaActiva, idEmpleado]);
+  }, [tabActivo, etapaActiva, idEmpleado, accesoTotal]);
 
   useEffect(() => {
     void cargarDescansos();
@@ -535,7 +560,7 @@ export default function DescansoMedicoPage() {
                 Rechazar
               </button>
             ) : null}
-            {!bloqueado("button.aprobar") ? (
+            {puedeAprobar ? (
               <button
                 type="button"
                 onClick={() => solicitarConfirmacion("aprobar")}

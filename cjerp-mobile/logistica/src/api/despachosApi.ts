@@ -24,7 +24,7 @@ export type DespachoLinea = {
   nombreProyecto?: string | null;
   nombreCliente?: string | null;
   fechaCreacion?: string | null;
-  /** true = solicitud del sistema nuevo (se puede despachar/rechazar); false = del sistema antiguo (solo lectura). */
+  /** true = solicitud del sistema nuevo (IdWeb = 1); false = del sistema antiguo. Solo referencia: ambos se despachan/rechazan. */
   esSistemaNuevo: boolean;
 };
 
@@ -49,18 +49,27 @@ export const consultarDespachos = (solicitudes?: string, origen: OrigenDespacho 
 export const listarSeries = (codPap: string, buscar?: string) =>
   httpClient.get<DespachoSerie[]>(`${BASE}/series`, { params: { codPap, buscar: buscar?.trim() || undefined } });
 
-export const subirImagen = (archivo: File, nroSolicitud: string, posicion: string) => {
+/** La foto se guarda en SharePoint (APLICATIVOS EXTERNOS / Solicitudes) como nrosolicitud_codigo_posicion_id.jpg. */
+export const subirImagen = (archivo: File, nroSolicitud: string, codPap: string, posicion: string) => {
   const form = new FormData();
   form.append("archivo", archivo);
   form.append("nroSolicitud", nroSolicitud);
+  form.append("codPap", codPap);
   form.append("posicion", posicion);
   return httpClient.post<{ fileName: string; fileUrl: string; storagePath: string }>(`${BASE}/imagen`, form, {
     timeout: 120000,
   });
 };
 
-export const despachar = (items: DespacharItem[]) =>
-  httpClient.post<{ procesadas: number; conDiferencia: number }>(`${BASE}/despachar`, { items });
+export type Validador = { idEmpleado: number; nombreEmpleado: string };
+
+/** Empleados con usuario activo que pueden validar el despacho (el servidor excluye a quien despacha). */
+export const listarValidadores = (buscar?: string) =>
+  httpClient.get<Validador[]>(`${BASE}/validadores`, { params: { buscar: buscar?.trim() || undefined } });
+
+/** Autoriza y ejecuta el despacho de las líneas preparadas. El servidor comprueba la clave del validador antes de tocar nada. */
+export const autorizarDespacho = (items: DespacharItem[], idValidador: number, claveValidador: string) =>
+  httpClient.post<{ procesadas: number; conDiferencia: number }>(`${BASE}/despachar`, { items, idValidador, claveValidador });
 
 export const rechazar = (items: { nroSolicitud: string; posicion: string }[], observacion: string) =>
   httpClient.post<{ procesadas: number }>(`${BASE}/rechazar`, { items, observacion });

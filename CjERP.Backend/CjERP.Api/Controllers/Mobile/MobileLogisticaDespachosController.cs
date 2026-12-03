@@ -44,6 +44,7 @@ public sealed class MobileLogisticaDespachosController : ControllerBase
     {
         public IFormFile? Archivo { get; set; }
         public string? NroSolicitud { get; set; }
+        public string? CodPap { get; set; }
         public string? Posicion { get; set; }
     }
 
@@ -67,6 +68,8 @@ public sealed class MobileLogisticaDespachosController : ControllerBase
     {
         if (request.Archivo is null)
             return BadRequest(new { success = false, message = "Debe tomar o seleccionar una imagen." });
+        if (string.IsNullOrWhiteSpace(request.NroSolicitud) || string.IsNullOrWhiteSpace(request.CodPap) || string.IsNullOrWhiteSpace(request.Posicion))
+            return BadRequest(new { success = false, message = "Faltan el número de solicitud, el código del material o la posición." });
 
         // Sin carpeta configurada el servicio caería en la carpeta de gastos: se exige configurarla.
         if (!_sharePoint.FolderPaths.ContainsKey(FolderKeyDespachos))
@@ -83,7 +86,9 @@ public sealed class MobileLogisticaDespachosController : ControllerBase
                     ResolveUsuario(),
                     null,
                     FolderKeyDespachos,
-                    "despacho"),
+                    "despacho",
+                    // Nombre: nrosolicitud_codigomaterial_posicion_id (id corto único, como los códigos que ya guarda RutaImagen).
+                    $"{request.NroSolicitud.Trim()}_{request.CodPap.Trim()}_{request.Posicion.Trim()}_{Guid.NewGuid().ToString("N")[..8]}"),
                 ct);
 
             // DetSolicitud.RutaImagen admite 150 caracteres; se avisa antes de intentar despachar con una ruta que no cabe.
@@ -107,7 +112,22 @@ public sealed class MobileLogisticaDespachosController : ControllerBase
     [HttpPost("despachar")]
     [RequiereMenu(App, Menu, MenuAccion.Editar)]
     public Task<IActionResult> Despachar([FromBody] LogisticaDespachoGrabarDto request, CancellationToken ct)
-        => Ejecutar(async () => await _service.GrabarDespachoAsync(request, ResolveUsuario(), ResolveIdEmpleadoCj(), ct), "despachar");
+        => Ejecutar(async () =>
+        {
+            // Autorizar = elegir al validador y confirmar con su clave. Se comprueba antes de tocar nada. Es 400 (no 401/403) para no
+            // cerrar la sesion de quien despacha cuando la clave del validador es incorrecta.
+            if (request.IdValidador is null or <= 0)
+                throw new InvalidOperationException("Debe elegir al validador del despacho.");
+            await _service.ValidarValidadorDespachoAsync(request.IdValidador.Value, request.ClaveValidador, ResolveIdEmpleadoCj(), ct);
+            request.ClaveValidador = null;
+            return await _service.GrabarDespachoAsync(request, ResolveUsuario(), ResolveIdEmpleadoCj(), ct);
+        }, "despachar");
+
+    /// <summary>Empleados que pueden validar el despacho (usuario activo; se excluye al que despacha). Búsqueda por nombre.</summary>
+    [HttpGet("validadores")]
+    [RequiereMenu(App, Menu, MenuAccion.Ver)]
+    public Task<IActionResult> Validadores([FromQuery] string? buscar, CancellationToken ct)
+        => Ejecutar(async () => await _service.ListarValidadoresDespachoAsync(buscar, ResolveIdEmpleadoCj(), ct), "consultar los validadores");
 
     /// <summary>Rechaza líneas en despacho (3/4 → 6). El motivo es obligatorio.</summary>
     [HttpPost("rechazar")]

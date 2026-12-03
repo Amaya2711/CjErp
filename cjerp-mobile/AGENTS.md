@@ -63,9 +63,17 @@ POST `imagen`, POST `despachar`, POST `rechazar`. Permisos por acción: Ver / Ed
 Reglas que la app NO decide (las valida el backend/SP): foto obligatoria, serie obligatoria en equipos (40), cantidad
 parcial solo en no equipos (la diferencia vuelve a Disponible), motivo obligatorio al rechazar.
 Rol a crear en Seguridad / Roles: "Despachador móvil".
-**Alcance:** la app LEE solicitudes de ambos sistemas (campo `esSistemaNuevo`, filtro `origen`), pero solo OPERA (despachar /
-rechazar) las del sistema nuevo (`CabSolicitud.IdWeb = 1`). Las del sistema antiguo (IdWeb NULL) se muestran en solo lectura; las
-procesa el VB y el backend rechaza operarlas. No habilitar acciones sobre `esSistemaNuevo = false` desde la app.
+**Flujo en 2 pestañas (decidido 2026-12-01):** «Despacho» (lista → detalle de la solicitud; serie/escáner, observación, foto) y «Resumen».
+En el detalle, «Agregar al resumen» NO despacha: guarda la línea en el celular (`src/preparados.tsx`, localStorage por usuario). En «Resumen» se elige
+al VALIDADOR (empleado de EmpleadoCj con usuario activo, distinto de quien despacha) y se escribe SU clave; con todo lo obligatorio completo,
+«Autorizar despacho» llama a `POST /despachar` con `idValidador` + `claveValidador` (el servidor comprueba la clave antes de despachar; 400, nunca
+401/403, para no cerrar la sesión; 5 fallos/10 min por pareja). El validador se guarda en `CabSolicitud.IdValidador2`: **`IdValidador` NO** (es el
+aprobador, lo escribe `sp_Logistica_Solicitud_Aprobar`; 4.225 filas lo tienen). El rechazo sigue siendo inmediato (no pasa por el resumen).
+
+**Alcance (decidido 2026-12-01, reemplaza la regla anterior de solo lectura):** la app LEE y OPERA (despachar / rechazar) solicitudes de
+AMBOS sistemas. `CabSolicitud.IdWeb = 1` (`esSistemaNuevo`) es solo REFERENCIA (etiqueta y filtro `origen`). Diferencia solo en el
+stock, dentro de `sp_Logistica_Despacho_Grabar/Rechazar` (script 25): IdWeb = 1 usa `sp_Stock_Mover` (libro); IdWeb NULL mueve las colas
+de `MaterialStock` (Enviado +, Despachado −, diferencia a Disponible), igual que el VB, sin validar saldo de la cola.
 
 ## Pendiente / decisiones abiertas
 

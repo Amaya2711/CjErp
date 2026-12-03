@@ -51,7 +51,9 @@ public sealed record ExpenseInvoiceUploadContext(
     string? Responsable,
     string? FolderPath = null,
     string? FolderKey = null,
-    string? FilePrefix = null);
+    string? FilePrefix = null,
+    // Si viene, es el nombre completo (sin extension) y reemplaza al armado por defecto (prefijo_id_filtro_serie_responsable_fecha).
+    string? FileNameBase = null);
 
 public sealed record SharePointCommercialUploadResult(
     string FileName,
@@ -544,6 +546,13 @@ public sealed class SharePointCommercialUploadService : ISharePointCommercialUpl
     private static string BuildFileName(string originalFileName, ExpenseInvoiceUploadContext context)
     {
         var extension = Path.GetExtension(originalFileName).ToLowerInvariant();
+
+        var explicitBaseName = NormalizeToken(context.FileNameBase);
+        if (!string.IsNullOrWhiteSpace(explicitBaseName))
+        {
+            return $"{explicitBaseName}{extension}";
+        }
+
         var filePrefix = NormalizeToken(context.FilePrefix);
         var baseNameParts = new[]
         {

@@ -69,6 +69,16 @@ public class LogisticaDespachoItemDto
 public class LogisticaDespachoGrabarDto
 {
     public List<LogisticaDespachoItemDto> Items { get; set; } = new();
+    /// <summary>Empleado (EmpleadoCj) que valida y autoriza el despacho (app movil). Se guarda en CabSolicitud.IdValidador2.</summary>
+    public int? IdValidador { get; set; }
+    /// <summary>Clave del validador: solo se comprueba en el servidor, nunca se guarda ni se envia al SP.</summary>
+    public string? ClaveValidador { get; set; }
+}
+
+public class LogisticaDespachoValidadorDto
+{
+    public int IdEmpleado { get; set; }
+    public string NombreEmpleado { get; set; } = string.Empty;
 }
 
 public class LogisticaDespachoGrabarResultDto

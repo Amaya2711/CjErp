@@ -708,6 +708,78 @@ public class LogisticaEquiposService : ILogisticaEquiposService
                 commandTimeout: 60)));
     }
 
+    public async Task<IEnumerable<LogisticaDespachoValidadorDto>> ListarValidadoresDespachoAsync(
+        string? buscar,
+        int? excluirIdEmpleado,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT TOP (50) e.IdEmpleado, e.NombreEmpleado
+            FROM dbo.EmpleadoCj e
+            WHERE ISNULL(e.IdEstado, 1) = 1
+              AND EXISTS (SELECT 1 FROM dbo.Usuario u WHERE u.IdEmpleado = e.IdEmpleado AND u.IdEstado = 1)
+              AND (@Buscar IS NULL OR e.NombreEmpleado LIKE N'%' + @Buscar + N'%')
+              AND (@Excluir IS NULL OR e.IdEmpleado <> @Excluir)
+            ORDER BY e.NombreEmpleado;";
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        var parametros = new DynamicParameters();
+        parametros.Add("@Buscar", NullIfWhiteSpace(buscar), DbType.String);
+        parametros.Add("@Excluir", excluirIdEmpleado, DbType.Int32);
+        return await EjecutarAsync(() => connection.QueryAsync<LogisticaDespachoValidadorDto>(
+            _sqlCommandFactory.Create(sql, parametros, CommandType.Text, cancellationToken, commandTimeout: 30)));
+    }
+
+    // Intentos fallidos con la clave del validador por (quien despacha, validador): evita probar claves una tras otra.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Fallos, DateTime Desde)> IntentosValidador = new();
+    private const int MaxFallosValidador = 5;
+    private static readonly TimeSpan VentanaValidador = TimeSpan.FromMinutes(10);
+
+    public async Task ValidarValidadorDespachoAsync(
+        int idValidador,
+        string? clave,
+        int? idEmpleadoDespachador,
+        CancellationToken cancellationToken = default)
+    {
+        if (idValidador <= 0)
+            throw new InvalidOperationException("Debe elegir al validador.");
+        if (idEmpleadoDespachador.HasValue && idEmpleadoDespachador.Value == idValidador)
+            throw new InvalidOperationException("El validador debe ser una persona distinta a quien despacha.");
+        if (string.IsNullOrEmpty(clave))
+            throw new InvalidOperationException("Ingrese la clave del validador.");
+
+        var llave = $"{idEmpleadoDespachador}:{idValidador}";
+        if (IntentosValidador.TryGetValue(llave, out var previo))
+        {
+            if (DateTime.UtcNow - previo.Desde > VentanaValidador)
+                IntentosValidador.TryRemove(llave, out _);
+            else if (previo.Fallos >= MaxFallosValidador)
+                throw new InvalidOperationException("Demasiados intentos con la clave del validador. Espere unos minutos e intente de nuevo.");
+        }
+
+        // Misma comparacion que el login (clave en Usuario, collation de la base). Mensaje unico: no revela si el usuario existe.
+        const string sql = @"
+            SELECT COUNT(1)
+            FROM dbo.Usuario u
+            INNER JOIN dbo.EmpleadoCj e ON e.IdEmpleado = u.IdEmpleado
+            WHERE u.IdEmpleado = @IdEmpleado AND u.IdEstado = 1 AND ISNULL(e.IdEstado, 1) = 1 AND u.Clave = @Clave;";
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        var parametros = new DynamicParameters();
+        parametros.Add("@IdEmpleado", idValidador, DbType.Int32);
+        parametros.Add("@Clave", clave, DbType.String, size: 50);
+        var coincidencias = await connection.ExecuteScalarAsync<int>(
+            _sqlCommandFactory.Create(sql, parametros, CommandType.Text, cancellationToken, commandTimeout: 30));
+
+        if (coincidencias == 0)
+        {
+            IntentosValidador.AddOrUpdate(llave, (1, DateTime.UtcNow), (_, actual) => (actual.Fallos + 1, actual.Desde));
+            throw new InvalidOperationException("La clave del validador no es correcta.");
+        }
+
+        IntentosValidador.TryRemove(llave, out _);
+    }
+
     public async Task<LogisticaDespachoGrabarResultDto> GrabarDespachoAsync(
         LogisticaDespachoGrabarDto request,
         string usuario,
@@ -719,6 +791,7 @@ public class LogisticaEquiposService : ILogisticaEquiposService
         parametros.Add("@Usuario", usuario, DbType.String);
         parametros.Add("@IdEmpleadoCj", idEmpleadoCj, DbType.Int32);
         parametros.Add("@IdResponsable", idEmpleadoCj, DbType.Int32);
+        parametros.Add("@IdValidador", request.IdValidador, DbType.Int32);
         parametros.Add("@Procesadas", dbType: DbType.Int32, direction: ParameterDirection.Output);
         parametros.Add("@ConDiferencia", dbType: DbType.Int32, direction: ParameterDirection.Output);
 

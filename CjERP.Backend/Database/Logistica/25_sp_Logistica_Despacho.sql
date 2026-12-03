@@ -1,9 +1,14 @@
 /*
   Logistica de equipos - X DESPACHAR (pestana "x Despachar" del FrmLogistic_v1).
   PV: NO ejecutado ni probado contra la BD. Requiere 01-05 (sp_Stock_Mover) y 24 (sp_Logistica_Auditar; EJECUTAR 24 ANTES).
-  ALCANCE (migracion parcial): la CONSULTA muestra solicitudes de ambos sistemas (columna EsSistemaNuevo; filtro @Origen). Solo se
-  puede OPERAR (despachar / rechazar) las del sistema nuevo, CabSolicitud.IdWeb = 1. Las demas (IdWeb NULL) siguen en el sistema
-  antiguo y Grabar/Rechazar las rechazan (51412 / 51425) para no doble-procesar ni tocar un stock que el nuevo no lleva.
+  ALCANCE (migracion parcial, DECIDIDO 2026-12-01): se CONSULTAN y se OPERAN (despachar / rechazar) solicitudes de AMBOS sistemas.
+  CabSolicitud.IdWeb = 1 (sistema nuevo) solo es REFERENCIA (EsSistemaNuevo, filtro @Origen), salvo en el stock:
+    - IdWeb = 1: el stock se mueve con sp_Stock_Mover en el libro (StockSaldo), como siempre.
+    - IdWeb NULL (sistema antiguo): el stock se mueve en las COLAS de dbo.MaterialStock, que son del sistema antiguo y no estan en el
+      libro (ver 26/30): despachar = Enviado + Conf, Despachado - Conf - Dif, Disponible + Dif (el VB hacia enviado + / despachado -);
+      rechazar = Despachado - Cant, Disponible + Cant. Sin validar saldo en la cola (el VB tampoco; en el estado 3 el VB nunca la
+      cargo y puede quedar negativa). Disponible es compartido: el trigger trg_MaterialStock_Ledger lo copia al libro.
+  Todo lo demas (DetSolicitud, DetLogistica, MovMaterial, Kardex, auditoria) es igual para ambos.
   Reglas fuente: docs/mobile/despachos-reglas-legado.md (secciones 1 a 6). Decisiones aprobadas el 2026-11-26:
     - Se puede despachar MENOS de lo pedido; la diferencia vuelve a Disponible (Despachado -> Disponible).
     - La imagen es obligatoria para despachar, en todos los materiales.
@@ -89,8 +94,7 @@ BEGIN
   LEFT JOIN dbo.Cliente cl  ON cl.IdCliente = b.IdCliente
   WHERE b.IdDespacho = 1
     AND b.IdEstado IN (3, 4)
-    -- Migracion parcial: se LEEN las solicitudes de ambos sistemas (EsSistemaNuevo indica el origen); solo las del nuevo (IdWeb = 1)
-    -- se pueden despachar o rechazar (lo exigen los SP Grabar y Rechazar).
+    -- Migracion parcial: se leen y se operan solicitudes de ambos sistemas; EsSistemaNuevo (IdWeb = 1) es solo referencia.
     AND (@Origen IS NULL OR (@Origen = 'NUEVO' AND o.Nuevo = 1) OR (@Origen = 'ANTIGUO' AND o.Nuevo = 0))
     AND (@Solicitudes IS NULL OR CAST(b.NroSolicitud AS nvarchar(50)) IN (SELECT Nro FROM @sol))
     AND (@IdCliente IS NULL OR b.IdCliente = @IdCliente)
@@ -140,6 +144,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_Logistica_Despacho_Grabar
   @Usuario        nvarchar(50),
   @IdEmpleadoCj   int = NULL,
   @IdResponsable  int = NULL,
+  @IdValidador    int = NULL,   -- empleado que valida y autoriza (app movil): se guarda en CabSolicitud.IdValidador2 (NO en IdValidador, que es el aprobador)
   @Procesadas     int OUTPUT,
   @ConDiferencia  int OUTPUT
 AS
@@ -185,22 +190,26 @@ BEGIN
     EsEquipo bit NOT NULL, CantPed decimal(18,4) NOT NULL, Conf decimal(18,4) NOT NULL, Dif decimal(18,4) NOT NULL,
     SerieAnt nvarchar(100) NULL, SerieNueva nvarchar(100) NULL, Ruta nvarchar(500) NOT NULL, Obs nvarchar(500) NULL, ObsAnt nvarchar(500) NULL,
     EstadoAnt int NOT NULL, RutaAnt nvarchar(500) NULL,
-    IdCliente int NULL, IdProyecto int NULL, IdSite nvarchar(50) NULL, CorreSite int NULL, TipoTrabajo nvarchar(100) NULL, PedidoSap nvarchar(50) NULL);
+    IdCliente int NULL, IdProyecto int NULL, IdSite nvarchar(50) NULL, CorreSite int NULL, TipoTrabajo nvarchar(100) NULL, PedidoSap nvarchar(50) NULL,
+    EsNuevo bit NOT NULL DEFAULT (0));
 
   INSERT INTO @m (Nro, Pos, Corr, CodPap, EsEquipo, CantPed, Conf, Dif, SerieAnt, SerieNueva, Ruta, Obs, ObsAnt, EstadoAnt, RutaAnt,
-                  IdCliente, IdProyecto, IdSite, CorreSite, TipoTrabajo, PedidoSap)
+                  IdCliente, IdProyecto, IdSite, CorreSite, TipoTrabajo, PedidoSap, EsNuevo)
   SELECT x.Nro, x.Pos, CAST(b.Correlativo AS nvarchar(50)), CAST(b.CodPap AS nvarchar(50)),
          CAST(CASE WHEN LEFT(CAST(b.CodPap AS nvarchar(50)), 2) = N'40' THEN 1 ELSE 0 END AS bit),
          b.CantSap, ISNULL(x.Cant, b.CantSap), b.CantSap - ISNULL(x.Cant, b.CantSap),
          NULLIF(CAST(b.Serie AS nvarchar(100)), N''), x.Serie, x.Ruta, x.Obs, CAST(b.Observacion AS nvarchar(500)),
          b.IdEstado, CAST(b.RutaImagen AS nvarchar(500)),
-         b.IdCliente, b.IdProyecto, CAST(b.IdSite AS nvarchar(50)), b.CorreSite, CAST(b.TipoTrabajo AS nvarchar(100)), CAST(b.PedidoSap AS nvarchar(50))
+         b.IdCliente, b.IdProyecto, CAST(b.IdSite AS nvarchar(50)), b.CorreSite, CAST(b.TipoTrabajo AS nvarchar(100)), CAST(b.PedidoSap AS nvarchar(50)),
+         CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CabSolicitud w WHERE w.NroSolicitud = x.Nro AND w.IdWeb = 1) THEN 1 ELSE 0 END AS bit)
   FROM @j x
   INNER JOIN dbo.DetSolicitud b ON CAST(b.NroSolicitud AS nvarchar(50)) = x.Nro AND CAST(b.Posicion AS nvarchar(20)) = x.Pos
                                AND b.IdDespacho = 1 AND b.IdEstado IN (3, 4);
 
-  IF EXISTS (SELECT 1 FROM @m m WHERE NOT EXISTS (SELECT 1 FROM dbo.CabSolicitud w WHERE w.NroSolicitud = m.Nro AND w.IdWeb = 1))
-    THROW 51412, 'Solo se pueden despachar solicitudes del sistema nuevo (IdWeb = 1). Las del sistema antiguo se despachan en el sistema antiguo.', 1;
+  IF EXISTS (SELECT 1 FROM @m m WHERE NOT EXISTS (SELECT 1 FROM dbo.CabSolicitud w WHERE w.NroSolicitud = m.Nro))
+    THROW 51412, 'Hay lineas cuya solicitud no existe en CabSolicitud.', 1;
+  IF @IdValidador IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.EmpleadoCj e WHERE e.IdEmpleado = @IdValidador)
+    THROW 51414, 'El validador indicado no existe en EmpleadoCj.', 1;
   IF EXISTS (SELECT 1 FROM @m WHERE Conf <= 0 OR Conf > CantPed)
     THROW 51406, 'La cantidad a despachar debe ser mayor que 0 y no superar la cantidad pedida. Para no despachar una linea, rechacela.', 1;
   IF EXISTS (SELECT 1 FROM @m WHERE EsEquipo = 1 AND Conf <> CantPed)
@@ -250,9 +259,18 @@ BEGIN
                         (N'RutaImagen', m.RutaAnt, m.Ruta),
                         (N'Observacion', m.ObsAnt, COALESCE(m.Obs, m.ObsAnt))) v (Campo, Ant, Nue);
 
+    -- Validador que autoriza el despacho: CabSolicitud.IdValidador2 (IdValidador es el APROBADOR, lo escribe sp_Logistica_Solicitud_Aprobar
+    -- y no se pisa). Se audita el valor anterior antes de actualizar.
+    IF @IdValidador IS NOT NULL
+      INSERT INTO #Aud (Entidad, IdRegistro, Seccion, Campo, ValorAnterior, ValorNuevo)
+      SELECT N'CabSolicitud', CONVERT(nvarchar(100), a.NroSolicitud), N'DESPACHO', N'IdValidador2',
+             CONVERT(nvarchar(50), a.IdValidador2), CONVERT(nvarchar(50), @IdValidador)
+      FROM dbo.CabSolicitud a
+      WHERE CAST(a.NroSolicitud AS nvarchar(50)) IN (SELECT Nro FROM @m);
+
     -- Cabecera: 5 cuando ya no quedan lineas por despachar (3/4) y hay despachadas; si no, no cambia el estado.
     UPDATE a
-       SET a.IdEstado = x.Nuevo, a.IdDespachador = @IdResponsable
+       SET a.IdEstado = x.Nuevo, a.IdDespachador = @IdResponsable, a.IdValidador2 = COALESCE(@IdValidador, a.IdValidador2)
     OUTPUT N'CabSolicitud', CONVERT(nvarchar(100), inserted.NroSolicitud), N'DESPACHO', N'IdEstado',
            CONVERT(nvarchar(50), deleted.IdEstado), CONVERT(nvarchar(50), inserted.IdEstado)
       INTO #Aud (Entidad, IdRegistro, Seccion, Campo, ValorAnterior, ValorNuevo)
@@ -296,12 +314,26 @@ BEGIN
     -- Stock: lo despachado Despachado -> Enviado; la diferencia Despachado -> Disponible. Falla si no alcanza (51001).
     DECLARE @i int = 1, @max int = (SELECT MAX(Id) FROM @m);
     DECLARE @cod nvarchar(50), @conf decimal(18,4), @dif decimal(18,4), @nro nvarchar(50), @pos nvarchar(20),
-            @corr nvarchar(50), @serie nvarchar(100), @obs nvarchar(500), @clave nvarchar(100);
+            @corr nvarchar(50), @serie nvarchar(100), @obs nvarchar(500), @clave nvarchar(100), @esNuevo bit;
     WHILE @i <= @max
     BEGIN
       SELECT @cod = CodPap, @conf = Conf, @dif = Dif, @nro = Nro, @pos = Pos, @corr = Corr,
-             @serie = ISNULL(SerieNueva, SerieAnt), @obs = Obs
+             @serie = ISNULL(SerieNueva, SerieAnt), @obs = Obs, @esNuevo = EsNuevo
       FROM @m WHERE Id = @i;
+
+      IF @esNuevo = 0
+      BEGIN
+        -- Sistema antiguo: las colas de MaterialStock son las del VB (no estan en el libro). Mismo efecto que el VB (enviado +, despachado -);
+        -- la diferencia vuelve a Disponible (decision 2026-11-26), que es compartido y el trigger copia al libro.
+        UPDATE dbo.MaterialStock
+           SET Despachado = ISNULL(Despachado, 0) - @conf - @dif,
+               Enviado    = ISNULL(Enviado, 0) + @conf,
+               Disponible = ISNULL(Disponible, 0) + @dif
+         WHERE CodPap = @cod;
+        IF @@ROWCOUNT = 0 THROW 51413, 'El material no tiene fila en MaterialStock; no se puede mover su stock.', 1;
+        SET @i += 1;
+        CONTINUE;
+      END;
 
       SET @clave = CONCAT(N'DESPACHAR:', @nro, N'|', @pos);
       EXEC dbo.sp_Stock_Mover
@@ -380,18 +412,20 @@ BEGIN
     Id int IDENTITY(1,1) PRIMARY KEY,
     Nro nvarchar(50) NOT NULL, Pos nvarchar(20) NOT NULL, Corr nvarchar(50) NOT NULL, CodPap nvarchar(50) NOT NULL,
     Cant decimal(18,4) NOT NULL, Serie nvarchar(100) NULL, EstadoAnt int NOT NULL, ObsAnt nvarchar(500) NULL,
-    IdCliente int NULL, IdProyecto int NULL, IdSite nvarchar(50) NULL, CorreSite int NULL, TipoTrabajo nvarchar(100) NULL, PedidoSap nvarchar(50) NULL);
+    IdCliente int NULL, IdProyecto int NULL, IdSite nvarchar(50) NULL, CorreSite int NULL, TipoTrabajo nvarchar(100) NULL, PedidoSap nvarchar(50) NULL,
+    EsNuevo bit NOT NULL DEFAULT (0));
 
-  INSERT INTO @m (Nro, Pos, Corr, CodPap, Cant, Serie, EstadoAnt, ObsAnt, IdCliente, IdProyecto, IdSite, CorreSite, TipoTrabajo, PedidoSap)
+  INSERT INTO @m (Nro, Pos, Corr, CodPap, Cant, Serie, EstadoAnt, ObsAnt, IdCliente, IdProyecto, IdSite, CorreSite, TipoTrabajo, PedidoSap, EsNuevo)
   SELECT x.Nro, x.Pos, CAST(b.Correlativo AS nvarchar(50)), CAST(b.CodPap AS nvarchar(50)), b.CantSap,
          NULLIF(CAST(b.Serie AS nvarchar(100)), N''), b.IdEstado, CAST(b.Observacion AS nvarchar(500)),
-         b.IdCliente, b.IdProyecto, CAST(b.IdSite AS nvarchar(50)), b.CorreSite, CAST(b.TipoTrabajo AS nvarchar(100)), CAST(b.PedidoSap AS nvarchar(50))
+         b.IdCliente, b.IdProyecto, CAST(b.IdSite AS nvarchar(50)), b.CorreSite, CAST(b.TipoTrabajo AS nvarchar(100)), CAST(b.PedidoSap AS nvarchar(50)),
+         CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CabSolicitud w WHERE w.NroSolicitud = x.Nro AND w.IdWeb = 1) THEN 1 ELSE 0 END AS bit)
   FROM @j x
   INNER JOIN dbo.DetSolicitud b ON CAST(b.NroSolicitud AS nvarchar(50)) = x.Nro AND CAST(b.Posicion AS nvarchar(20)) = x.Pos
                                AND b.IdDespacho = 1 AND b.IdEstado IN (3, 4);
 
-  IF EXISTS (SELECT 1 FROM @m m WHERE NOT EXISTS (SELECT 1 FROM dbo.CabSolicitud w WHERE w.NroSolicitud = m.Nro AND w.IdWeb = 1))
-    THROW 51425, 'Solo se pueden rechazar solicitudes del sistema nuevo (IdWeb = 1). Las del sistema antiguo se rechazan en el sistema antiguo.', 1;
+  IF EXISTS (SELECT 1 FROM @m m WHERE NOT EXISTS (SELECT 1 FROM dbo.CabSolicitud w WHERE w.NroSolicitud = m.Nro))
+    THROW 51425, 'Hay lineas cuya solicitud no existe en CabSolicitud.', 1;
 
   BEGIN TRY
     BEGIN TRANSACTION;
@@ -446,10 +480,23 @@ BEGIN
     FROM @m m;
 
     DECLARE @i int = 1, @max int = (SELECT MAX(Id) FROM @m);
-    DECLARE @cod nvarchar(50), @cant decimal(18,4), @nro nvarchar(50), @pos nvarchar(20), @corr nvarchar(50), @serie nvarchar(100), @clave nvarchar(100);
+    DECLARE @cod nvarchar(50), @cant decimal(18,4), @nro nvarchar(50), @pos nvarchar(20), @corr nvarchar(50), @serie nvarchar(100), @clave nvarchar(100), @esNuevo bit;
     WHILE @i <= @max
     BEGIN
-      SELECT @cod = CodPap, @cant = Cant, @nro = Nro, @pos = Pos, @corr = Corr, @serie = Serie FROM @m WHERE Id = @i;
+      SELECT @cod = CodPap, @cant = Cant, @nro = Nro, @pos = Pos, @corr = Corr, @serie = Serie, @esNuevo = EsNuevo FROM @m WHERE Id = @i;
+
+      IF @esNuevo = 0
+      BEGIN
+        -- Sistema antiguo: Despachado -> Disponible en MaterialStock (el VB no movia stock al rechazar; aqui se devuelve, como el modelo nuevo).
+        UPDATE dbo.MaterialStock
+           SET Despachado = ISNULL(Despachado, 0) - @cant,
+               Disponible = ISNULL(Disponible, 0) + @cant
+         WHERE CodPap = @cod;
+        IF @@ROWCOUNT = 0 THROW 51426, 'El material no tiene fila en MaterialStock; no se puede mover su stock.', 1;
+        SET @i += 1;
+        CONTINUE;
+      END;
+
       SET @clave = CONCAT(N'RECHAZAR_DESP:', @nro, N'|', @pos);
       EXEC dbo.sp_Stock_Mover
         @CodPap = @cod, @BucketOrigen = 'Despachado', @BucketDestino = 'Disponible', @Cantidad = @cant,

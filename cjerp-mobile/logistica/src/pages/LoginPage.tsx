@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { consumeSessionNotice, getErrorMessage, getHttpStatus, useSession } from "@cjerp/shared";
+import logo from "../assets/cj-telecom-logo.png";
 
 /** La clave del backend admite como máximo 10 caracteres (parámetro @pClave NVARCHAR(10) de sp_ValidarUsuario). */
 const CLAVE_MAX = 10;
@@ -78,8 +79,8 @@ export default function LoginPage() {
     <main className="screen">
       <div className="login">
         <div className="marca">
-          <span className="logo" aria-hidden="true">CJ</span>
-          <h1>CJ Despachos</h1>
+          <img src={logo} alt="CJ telecom" />
+          <h1>Despachos</h1>
           <p>Logística · Almacén</p>
         </div>
 

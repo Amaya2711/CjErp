@@ -109,7 +109,9 @@ Pendiente de configurar: `SharePoint:FolderPaths:despachos` (carpeta de las foto
 se usa la carpeta de gastos por defecto. Las fotos se guardan como `storagePath` de SharePoint en
 `DetSolicitud.RutaImagen` (el sistema antiguo guardaba un código del gestor de archivos).
 
-## 9b. Alcance por migración parcial: solo `CabSolicitud.IdWeb = 1` (decidido 2026-11-27)
+## 9b. Alcance por migración parcial (actualizado 2026-12-01: se operan AMBOS sistemas)
+
+**Vigente desde 2026-12-01:** el móvil **lista, despacha y rechaza** solicitudes del sistema nuevo y del antiguo; `IdWeb = 1` es solo referencia. Los SP de `25_sp_Logistica_Despacho.sql` ya no rechazan las antiguas (se eliminaron 51412/51425 por «solo nuevo»). Stock: `IdWeb = 1` → `sp_Stock_Mover` (libro); `IdWeb` NULL → `MaterialStock` (cola de Despachado/Enviado del VB; la diferencia y los rechazos vuelven a `Disponible`, que el trigger copia al libro). No se valida saldo de la cola en las antiguas (el VB tampoco; en estado 3 el VB nunca la cargó y puede quedar negativa). El texto de abajo describe la regla anterior (solo nuevo) y queda como historial.
 
 **Actualización 2026-11-27:** el móvil **lee** las solicitudes de ambos sistemas (`EsSistemaNuevo`; filtro `origen` = NUEVO / ANTIGUO / todas) y **solo opera** (despachar / rechazar) las del sistema nuevo. Las del sistema antiguo se muestran en solo lectura con el aviso «se despacha en el sistema antiguo»; el servidor además rechaza cualquier intento de operarlas (51412 / 51425).
 
