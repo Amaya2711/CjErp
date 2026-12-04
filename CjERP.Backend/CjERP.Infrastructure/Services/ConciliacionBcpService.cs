@@ -602,26 +602,7 @@ ORDER BY rc.IdAreaFlujo, rc.IdReferencia, rc.IdCuentaContable, rc.Orden, rc.IdRe
                     commandTimeout: 300)))
             .ToList();
 
-        // BBVA e Interbank se concilian de forma aislada. BCP/Scotiabank mantienen su comportamiento
-        // historico: no ven movimientos de BBVA ni Interbank.
-        if (IsBbvaCode(request.CodigoBanco))
-        {
-            movimientos = movimientos
-                .Where(item => IsBbvaCode(item.CodigoBanco))
-                .ToList();
-        }
-        else if (IsInterbankCode(request.CodigoBanco))
-        {
-            movimientos = movimientos
-                .Where(item => IsInterbankCode(item.CodigoBanco))
-                .ToList();
-        }
-        else
-        {
-            movimientos = movimientos
-                .Where(item => !IsBbvaCode(item.CodigoBanco) && !IsInterbankCode(item.CodigoBanco))
-                .ToList();
-        }
+        // Se conciliam y muestran los movimientos de todos los bancos registrados (sin aislar por banco).
 
         var rangoFechasBusqueda = ResolveConciliationDateRange(
             request.FechaInicio?.Date,

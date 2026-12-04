@@ -8,7 +8,7 @@ import FiltroOperativo from "./FiltroOperativo";
 type Grupo = { clave: string; nroSolicitud: string; site: string; proyecto: string; esNuevo: boolean; lineas: DespachoLinea[] };
 
 export default function DespachosPage() {
-  const { user, logout } = useSession();
+  const { user } = useSession();
   const navigate = useNavigate();
   const { items } = usePreparados();
   const [lineas, setLineas] = useState<DespachoLinea[]>([]);
@@ -55,8 +55,8 @@ export default function DespachosPage() {
           <h1>Por despachar</h1>
           <small>{user?.nombreEmpleado || user?.idUsuario}</small>
         </div>
-        <button type="button" className="sec" onClick={() => void logout()}>
-          Salir
+        <button type="button" className="sec" onClick={() => navigate("/")}>
+          Menú
         </button>
       </header>
 
@@ -89,7 +89,7 @@ export default function DespachosPage() {
 
       {grupos.map((g) => (
         <section key={g.clave} className="card-grupo">
-          <button type="button" className="grupo-cab" onClick={() => navigate(`/solicitud/${encodeURIComponent(g.nroSolicitud)}`)}>
+          <button type="button" className="grupo-cab" onClick={() => navigate(`/despachar/solicitud/${encodeURIComponent(g.nroSolicitud)}`)}>
             <span>
               <strong>Solicitud {g.nroSolicitud}</strong>
               <small>{g.site}{g.proyecto ? ` · ${g.proyecto}` : ""}</small>

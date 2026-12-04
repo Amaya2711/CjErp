@@ -183,6 +183,30 @@ public interface ILogisticaEquiposService
         string usuario,
         int? idEmpleadoCj,
         CancellationToken cancellationToken = default);
+
+    // ---- x Enviar ---- (script Database/Logistica/34)
+
+    /// <summary>Lineas pendientes de enviar (estado 5).</summary>
+    Task<IEnumerable<LogisticaEnvioLineaDto>> ConsultarEnvioAsync(
+        LogisticaEnvioConsultaDto consulta,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Agencias de envio vigentes (Constante AGENCIA, sin las eliminadas): sp_Logistica_Agencia_Listar.</summary>
+    Task<IEnumerable<LogisticaEnvioAgenciaDto>> ListarAgenciasEnvioAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Crea una agencia nueva (sp_Logistica_Agencia_Crear) y la devuelve con su id.</summary>
+    Task<LogisticaEnvioAgenciaDto> CrearAgenciaEnvioAsync(
+        LogisticaEnvioAgenciaNuevaDto agencia,
+        string usuario,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Registra la guia de remision de las lineas indicadas (5 -> 11): stock Enviado -> Campo. Sin validador.</summary>
+    Task<LogisticaEnvioGrabarResultDto> GrabarEnvioAsync(
+        LogisticaEnvioGrabarDto request,
+        string usuario,
+        int? idEmpleadoCj,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>PDF y correo de la solicitud de equipos (Constante correo_logistica / correo_logistica_impl).</summary>

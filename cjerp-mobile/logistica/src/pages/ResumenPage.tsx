@@ -119,7 +119,7 @@ export default function ResumenPage() {
       {items.length === 0 && !exito && (
         <section className="card-grupo resumen">
           <p>No hay líneas preparadas. En la pestaña Despacho, complete cada línea y pulse «Agregar al resumen».</p>
-          <button type="button" onClick={() => navigate("/")}>Ir a Despacho</button>
+          <button type="button" onClick={() => navigate("/despachar")}>Ir a Despacho</button>
         </section>
       )}
 
@@ -151,7 +151,7 @@ export default function ResumenPage() {
                 {falta.length > 0 && <p className="error">Falta: {falta.join(", ")}.</p>}
                 {obsoleto && <p className="error">Esta línea ya no está pendiente de despacho. Quítela del resumen.</p>}
                 <div className="acciones">
-                  <button type="button" className="sec" onClick={() => navigate(`/solicitud/${encodeURIComponent(i.nroSolicitud)}`)}>
+                  <button type="button" className="sec" onClick={() => navigate(`/despachar/solicitud/${encodeURIComponent(i.nroSolicitud)}`)}>
                     Ver solicitud
                   </button>
                   <button type="button" className="peligro" onClick={() => quitar(i.clave)}>

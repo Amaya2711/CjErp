@@ -143,3 +143,27 @@ el móvil solo se puede probar con solicitudes nuevas de la web. Las líneas leg
 
 «x Enviar» (`GrabarEnvioSalida`): estado 5 → 11, requiere responsable de envío (cargo 81), guía, agencia, imagen de la
 guía, monto y fecha no futura; stock Enviado → Campo. Es una etapa aparte.
+
+
+## 10. X ENVIAR en el móvil (2026-12-04)
+
+Fuente: `GrabarEnvioSalida` / `CargarSalida` del FrmLogistic_v1 y `LogisticaEtapaConfig` (ENVIAR: estado 5 → 11, stock Enviado → Campo).
+Scripts: `Database/Logistica/34_sp_Logistica_Envio.sql` (`sp_Logistica_Envio_Consultar`, `sp_Logistica_Envio_Grabar`) y `Database/Mobile/Logistica/02_menu_mobile_envios.sql`
+(menú `MOB_LOG_ENVIOS` + permisos Ver/Editar al rol DESPACHADOR MOVIL). Backend: `MobileLogisticaEnviosController` (`/api/mobile/logistica/envios`).
+
+- **Consulta:** líneas `DetSolicitud.IdEstado = 5` e `IdDespacho = 1`, de ambos sistemas; filtros por solicitud(es) y relación cliente-proyecto-site (mismo catálogo del ERP web).
+- **Pestañas:** Envío (lista de solicitudes con su cabecera → detalle de líneas con serie/cantidad y la foto del despacho) y Resumen (lo preparado + datos de la guía).
+- **Guía (obligatorios):** N.º de guía, agencia (Constante AGENCIA sin las `DEL`), valor, fecha y hora (no futuras; 5 min de tolerancia), foto de la guía. Opcional: descripción.
+  El responsable es el empleado de la sesión; **no hay validador**.
+- **Efecto por línea:** `IdEstado 5 → 11`, `NroGuia`, `IdAgencia`, `MontoEnvio` (el mismo valor en cada línea, como el VB), `FechaEnvio`, `HoraEnvio`, `ComenEnvio`,
+  `IdRespEnvio`, `Aplica` (1 si el material es 10 o 40), `ImagenEnvio`, `CantEnvio` = cantidad despachada; `MovMaterial`, `Kardex` (3 / ENVIADO), auditoría.
+  Cabecera: pasa a 11 solo cuando no quedan líneas en 5 (el VB la ponía en 11 con cualquier línea y además sobrescribía `IdDespachador`; no se copia).
+- **Stock:** `IdWeb = 1` → `sp_Stock_Mover` Enviado → Campo; `IdWeb` NULL → `MaterialStock` (Enviado −, Campo +), sin validar saldo de la cola.
+- **Sin cantidad parcial en envío:** el VB permitía editar la cantidad, pero su lógica es inconsistente (iguala `cCantSol` a la cantidad original y luego mueve stock con la diferencia).
+  Lo despachado se envía completo. Si se necesita parcial, definir antes la regla (a qué bucket vuelve la diferencia).
+- **Fotos:** `RutaImagen` de las líneas despachadas del sistema antiguo es un código solo de dígitos (gestor `elnk.uno/cjmultimedia`, `IGestorArchivoLegacyService`); las del nuevo son una
+  ruta de SharePoint (`Solicitudes/…jpg`, `DownloadFileAsync`). El endpoint `GET …/envios/imagen?ref=` decide el origen y solo sirve rutas de SharePoint dentro de las carpetas
+  `FolderPaths:despachos` / `envios`. La foto de la guía se guarda como `GUIA_<nroguia>_<id>.jpg` en `FolderPaths:envios` (hoy «Solicitudes»); `ImagenEnvio` admite 100 caracteres.
+- **Agencias (2026-12-04):** la lista y el alta usan procedimientos (`Database/Logistica/35_sp_Logistica_Agencia.sql`): `sp_Logistica_Agencia_Listar` (Constante `AGENCIA`, `ValorFin <> 'DEL'`, con nombre; `ValorIni` = nombre,
+  `ValorFin` = RUC) y `sp_Logistica_Agencia_Crear` (Correlativo = máximo + 1 con bloqueo; nombre en mayúsculas; RUC opcional de 11 dígitos; rechaza nombre o RUC repetidos entre las vigentes). Botón «Nueva» junto al combo
+  de agencia en el Resumen de envío (endpoint `POST …/envios/agencias`, permiso Editar de `MOB_LOG_ENVIOS`). Hay agencias vigentes sin nombre (ids 141, 144, 155) y duplicados históricos (1 nombre, 10 RUC): no se listan las vacías.

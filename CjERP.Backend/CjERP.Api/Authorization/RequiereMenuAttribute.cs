@@ -97,7 +97,10 @@ internal sealed class RequiereMenuFilter : IAsyncActionFilter
         }
 
         var autorizado = false;
-        foreach (var idRol in acceso.Roles)
+        // Menus de logistica movil (MOB_LOG_*): el permiso es SOLO el individual por empleado (Seguridad / Permisos de acciones).
+        // El rol unicamente da pertenencia a la app; si no, un rol compartido daria todas las opciones a todos sus usuarios.
+        var soloIndividual = _codigoMenu.StartsWith("MOB_LOG_", StringComparison.OrdinalIgnoreCase);
+        foreach (var idRol in soloIndividual ? Array.Empty<int>() : acceso.Roles)
         {
             var permisos = await ObtenerPermisosAsync(idRol);
             var permiso = permisos.FirstOrDefault(p =>
@@ -119,6 +122,13 @@ internal sealed class RequiereMenuFilter : IAsyncActionFilter
             }
         }
 
+        // Permiso individual por empleado (Seguridad / Permisos de acciones): Ver = PuedeVer; las demás acciones = PuedeEjecutar.
+        if (!autorizado)
+        {
+            var individual = await ObtenerPermisoIndividualAsync(idUsuario);
+            autorizado = individual is { PuedeVer: true } && (_accion == MenuAccion.Ver || individual.Value.PuedeEjecutar);
+        }
+
         if (!autorizado)
         {
             context.Result = Denegado("No tiene permiso para esta operación.");
@@ -137,6 +147,17 @@ internal sealed class RequiereMenuFilter : IAsyncActionFilter
         var acceso = await _permisos.ObtenerAccesoUsuarioAsync(idUsuario, app);
         _cache.Set(key, acceso, CacheDuration);
         return acceso;
+    }
+
+    private async Task<(bool PuedeVer, bool PuedeEjecutar)?> ObtenerPermisoIndividualAsync(string idUsuario)
+    {
+        var key = $"RequiereMenu:individual:{_codigoMenu}:{idUsuario.Trim().ToUpperInvariant()}";
+        if (_cache.TryGetValue(key, out (bool PuedeVer, bool PuedeEjecutar)? cached))
+            return cached;
+
+        var permiso = await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, _codigoMenu);
+        _cache.Set(key, permiso, CacheDuration);
+        return permiso;
     }
 
     private async Task<IReadOnlyList<CjERP.Application.DTOs.Seguridad.SegRolMenuPermisoDto>> ObtenerPermisosAsync(int idRol)

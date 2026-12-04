@@ -63,6 +63,10 @@ POST `imagen`, POST `despachar`, POST `rechazar`. Permisos por acción: Ver / Ed
 Reglas que la app NO decide (las valida el backend/SP): foto obligatoria, serie obligatoria en equipos (40), cantidad
 parcial solo en no equipos (la diferencia vuelve a Disponible), motivo obligatorio al rechazar.
 Rol a crear en Seguridad / Roles: "Despachador móvil".
+**Menú principal (2026-12-04):** `/` = menú de Logística (`MenuPrincipal.tsx`) con una opción por etapa: **X DESPACHAR** (`/despachar`, `/despachar/solicitud/:nro`,
+`/despachar/resumen`; pestañas Menú / Despacho / Resumen) y **X ENVIAR** (`/enviar`, `/enviar/solicitud/:nro`, `/enviar/resumen`; ver `docs/mobile/despachos-reglas-legado.md` §10: pestañas Envío / Resumen con los datos de la guía de remisión, sin validador).
+Cada etapa nueva = una opción del menú, su ruta, su menú en `SegMenu` (p. ej. `MOB_LOG_ENVIOS`) y sus permisos en el rol.
+
 **Flujo en 2 pestañas (decidido 2026-12-01):** «Despacho» (lista → detalle de la solicitud; serie/escáner, observación, foto) y «Resumen».
 En el detalle, «Agregar al resumen» NO despacha: guarda la línea en el celular (`src/preparados.tsx`, localStorage por usuario). En «Resumen» se elige
 al VALIDADOR de la lista que devuelve `dbo.sp_ListarValidadorLogistica` (empleados con perfil 82; se excluye a quien despacha) y, con todo lo

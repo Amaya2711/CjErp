@@ -14,9 +14,9 @@ export function etiquetaFiltro(f?: FiltroRelacion | null): string {
 // El catálogo (~4.000 relaciones) se baja una vez por sesión de la app, como el ERP web (que también lo guarda en memoria).
 let catalogo: FiltroRelacion[] | null = null;
 let pendiente: Promise<FiltroRelacion[]> | null = null;
-function cargarCatalogo(): Promise<FiltroRelacion[]> {
+function cargarCatalogo(cargador: () => Promise<FiltroRelacion[]>): Promise<FiltroRelacion[]> {
   if (catalogo) return Promise.resolve(catalogo);
-  pendiente ??= listarFiltros()
+  pendiente ??= cargador()
     .then((d) => (catalogo = Array.isArray(d) ? d : []))
     .finally(() => (pendiente = null));
   return pendiente;
@@ -28,13 +28,15 @@ type Props = {
   value: FiltroRelacion | null;
   onChange: (valor: FiltroRelacion | null) => void;
   disabled?: boolean;
+  /** De dónde bajar el catálogo (cada etapa lo pide con el permiso de su menú). Por defecto, el de despachos. */
+  cargar?: () => Promise<FiltroRelacion[]>;
 };
 
 /**
  * Filtro Cliente-proyecto-site: mismo comportamiento que FiltroOperativoLookup del ERP web (caja de búsqueda; cada palabra escrita debe estar
  * en la etiqueta), sin Tipo de trabajo / OT / Tarea (como en x Campo). Elegir una relación filtra los despachos por cliente, proyecto y site.
  */
-export default function FiltroOperativo({ value, onChange, disabled }: Props) {
+export default function FiltroOperativo({ value, onChange, disabled, cargar = listarFiltros }: Props) {
   const [lista, setLista] = useState<FiltroRelacion[]>(catalogo ?? []);
   const [cargando, setCargando] = useState(catalogo === null);
   const [error, setError] = useState("");
@@ -44,14 +46,14 @@ export default function FiltroOperativo({ value, onChange, disabled }: Props) {
 
   useEffect(() => {
     let cancelado = false;
-    cargarCatalogo()
+    cargarCatalogo(cargar)
       .then((d) => !cancelado && setLista(d))
       .catch((e) => !cancelado && setError(getErrorMessage(e, "No se pudo cargar el filtro.")))
       .finally(() => !cancelado && setCargando(false));
     return () => {
       cancelado = true;
     };
-  }, []);
+  }, [cargar]);
 
   // Cerrar la lista al tocar fuera.
   useEffect(() => {

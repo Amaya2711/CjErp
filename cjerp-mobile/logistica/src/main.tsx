@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import { SessionProvider, setAppCodigo } from "@cjerp/shared";
 import App from "./App";
 import { PreparadosProvider } from "./preparados";
+import { EnviadosProvider } from "./enviados";
 import "./styles.css";
 
 /** Código de esta app en SegApp: el backend elige el rol de ESTA app y valida usuario activo y cargo antes de crear la sesión. */
@@ -14,7 +15,9 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <SessionProvider>
         <PreparadosProvider>
-          <App />
+          <EnviadosProvider>
+            <App />
+          </EnviadosProvider>
         </PreparadosProvider>
       </SessionProvider>
     </BrowserRouter>

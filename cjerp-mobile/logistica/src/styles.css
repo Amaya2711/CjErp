@@ -58,6 +58,28 @@ textarea {
 .filtro-op-lista { max-height: 260px; overflow-y: auto; background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 6px; }
 .filtro-op-lista button { font-size: .9rem; font-weight: 400; padding: 10px; }
 
+.subform { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--violeta-claro); border-radius: 10px; }
+.subform strong { color: var(--marino); }
+
+/* Visor de fotos */
+.visor { position: fixed; inset: 0; z-index: 60; background: #000; color: #fff; display: flex; flex-direction: column; }
+.visor-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: max(10px, env(safe-area-inset-top)) 12px 10px; background: var(--marino); }
+.visor-cab strong { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visor-cuerpo { flex: 1; display: grid; place-items: center; padding: 8px; overflow: auto; }
+.visor-cuerpo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.visor-cuerpo .error { color: #ffd2cf; }
+.enlace-pdf { color: #fff; font-weight: 600; }
+.fila-doble { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* Menú principal de Logística */
+.marca-menu { padding: 16px; }
+.marca-menu img { max-width: 200px; margin-bottom: 6px; }
+.menu-opciones { display: flex; flex-direction: column; gap: 12px; }
+.menu-opcion { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; padding: 18px 16px; background: #fff; color: var(--texto); border: 1px solid var(--borde); border-left: 6px solid var(--violeta); border-radius: 12px; box-shadow: 0 1px 8px rgba(27, 23, 51, .08); }
+.menu-opcion strong { display: block; font-size: 1.15rem; color: var(--marino); }
+.menu-opcion small { display: block; margin-top: 2px; color: var(--texto-suave); font-weight: 400; }
+.menu-opcion > span:last-child { font-size: 1.4rem; color: var(--violeta); }
+
 /* Pestañas inferiores (Despacho / Resumen) */
 .con-pestanas { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 .pestanas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; background: #fff; border-top: 1px solid var(--borde); padding-bottom: env(safe-area-inset-bottom); }

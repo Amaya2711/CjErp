@@ -86,6 +86,35 @@ public class SegRolMenuPermisoService : ISegRolMenuPermisoService
         );
     }
 
+    public async Task<(bool PuedeVer, bool PuedeEjecutar)?> ObtenerPermisoIndividualMenuAsync(string idUsuario, string codigoMenu)
+    {
+        using var connection = CreateConnection();
+
+        // Usuario -> Empleado -> EmpleadoCj: SegPermisoAccion.IdEmpleado es el id de EmpleadoCj (igual que en SegMenuService).
+        var fila = await connection.QueryFirstOrDefaultAsync<PermisoIndividualFila>(
+            """
+            SELECT TOP (1) CAST(MAX(CAST(p.PuedeVer AS int)) AS bit) AS Ver, CAST(MAX(CAST(p.PuedeEjecutar AS int)) AS bit) AS Ejecutar
+            FROM dbo.SegPermisoAccion p
+            INNER JOIN dbo.Usuario u ON u.IdUsuario = @IdUsuario
+            INNER JOIN dbo.Empleado e ON e.IdEmpleado = u.IdEmpleado
+            INNER JOIN dbo.EmpleadoCj ec ON ec.IdEmpleado = e.IdEmpleadoCj
+            WHERE p.IdEmpleado = ec.IdEmpleado
+              AND p.TipoElemento = 'menu'
+              AND p.ClaveAccion = @CodigoMenu
+              AND p.EsActivo = 1
+            HAVING COUNT(*) > 0
+            """,
+            new { IdUsuario = idUsuario?.Trim(), CodigoMenu = codigoMenu });
+
+        return fila is null ? null : (fila.Ver, fila.Ejecutar);
+    }
+
+    private sealed class PermisoIndividualFila
+    {
+        public bool Ver { get; set; }
+        public bool Ejecutar { get; set; }
+    }
+
     public async Task<AccesoUsuarioDto> ObtenerAccesoUsuarioAsync(string idUsuario, string app)
     {
         using var connection = CreateConnection();

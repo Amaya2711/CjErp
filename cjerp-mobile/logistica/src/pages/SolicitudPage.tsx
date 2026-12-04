@@ -39,7 +39,7 @@ export default function SolicitudPage() {
         <div>
           <h1>Solicitud {nro}</h1>
         </div>
-        <button type="button" className="sec" onClick={() => navigate("/")}>
+        <button type="button" className="sec" onClick={() => navigate("/despachar")}>
           Volver
         </button>
       </header>
@@ -63,7 +63,7 @@ export default function SolicitudPage() {
       {!cargando && !error && lineas.length === 0 && (
         <section className="card-grupo resumen">
           <p>Esta solicitud ya no tiene líneas por despachar.</p>
-          <button type="button" onClick={() => navigate("/", { replace: true })}>Volver a la lista</button>
+          <button type="button" onClick={() => navigate("/despachar", { replace: true })}>Volver a la lista</button>
         </section>
       )}
 
