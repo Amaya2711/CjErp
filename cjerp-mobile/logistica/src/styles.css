@@ -52,6 +52,12 @@ textarea {
   font: inherit; font-size: 1rem; padding: 12px; border: 1px solid var(--borde); border-radius: 8px; color: var(--texto); resize: vertical;
 }
 .miniatura { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--borde); }
+/* Filtro Cliente - proyecto - site (como el FiltroOperativoLookup del ERP web) */
+.filtro-op { display: flex; flex-direction: column; gap: 8px; }
+.filtro-op-titulo { font-size: .85rem; color: var(--texto-suave); font-weight: 600; }
+.filtro-op-lista { max-height: 260px; overflow-y: auto; background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 6px; }
+.filtro-op-lista button { font-size: .9rem; font-weight: 400; padding: 10px; }
+
 /* Pestañas inferiores (Despacho / Resumen) */
 .con-pestanas { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 .pestanas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; background: #fff; border-top: 1px solid var(--borde); padding-bottom: env(safe-area-inset-bottom); }

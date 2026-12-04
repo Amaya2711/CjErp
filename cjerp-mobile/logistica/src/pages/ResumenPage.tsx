@@ -4,9 +4,6 @@ import { getErrorMessage, useSession } from "@cjerp/shared";
 import { autorizarDespacho, consultarDespachos, listarValidadores, type Validador } from "../api/despachosApi";
 import { claveLinea, faltantes, usePreparados, type ItemPreparado } from "../preparados";
 
-/** La clave del backend admite como máximo 10 caracteres (igual que el login). */
-const CLAVE_MAX = 10;
-
 /** Segunda pestaña: resumen de lo preparado. Aquí se elige al validador y se autoriza (ejecuta) el despacho. */
 export default function ResumenPage() {
   const { user } = useSession();
@@ -16,11 +13,9 @@ export default function ResumenPage() {
   const [obsoletos, setObsoletos] = useState<Set<string>>(new Set());
   const [revisando, setRevisando] = useState(false);
 
-  const [buscarVal, setBuscarVal] = useState("");
   const [opciones, setOpciones] = useState<Validador[]>([]);
+  const [errorValidadores, setErrorValidadores] = useState("");
   const [validador, setValidador] = useState<Validador | null>(null);
-  const [clave, setClave] = useState("");
-  const [verClave, setVerClave] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -49,16 +44,20 @@ export default function ResumenPage() {
     void revisar();
   }, [revisar]);
 
-  // Búsqueda del validador por nombre (el servidor excluye a quien despacha).
+  // Validadores: solo los que devuelve sp_ListarValidadorLogistica (el servidor excluye a quien despacha).
   useEffect(() => {
-    if (validador) return;
-    const t = window.setTimeout(() => {
-      listarValidadores(buscarVal)
-        .then(setOpciones)
-        .catch(() => setOpciones([]));
-    }, 300);
-    return () => window.clearTimeout(t);
-  }, [buscarVal, validador]);
+    let cancelado = false;
+    listarValidadores()
+      .then((v) => !cancelado && setOpciones(v))
+      .catch((e) => {
+        if (cancelado) return;
+        setOpciones([]);
+        setErrorValidadores(getErrorMessage(e, "No se pudo cargar la lista de validadores."));
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, []);
 
   const grupos = useMemo(() => {
     const mapa = new Map<string, ItemPreparado[]>();
@@ -72,8 +71,6 @@ export default function ResumenPage() {
   if (incompletas.length > 0) pendientesDeAutorizar.push(`completar ${incompletas.length} línea(s) con datos obligatorios faltantes`);
   if (obsoletos.size > 0) pendientesDeAutorizar.push(`quitar ${obsoletos.size} línea(s) que ya no están pendientes`);
   if (!validador) pendientesDeAutorizar.push("elegir al validador");
-  if (validador && !clave) pendientesDeAutorizar.push("ingresar la clave del validador");
-  if (clave.length > CLAVE_MAX) pendientesDeAutorizar.push(`la clave admite hasta ${CLAVE_MAX} caracteres`);
   const puedeAutorizar = pendientesDeAutorizar.length === 0 && !busy;
 
   async function onAutorizar() {
@@ -93,12 +90,9 @@ export default function ResumenPage() {
           observacion: i.observacion,
         })),
         validador.idEmpleado,
-        clave,
       );
       limpiar();
-      setClave("");
       setValidador(null);
-      setBuscarVal("");
       setExito(
         `Despacho autorizado: ${r.procesadas} línea(s).${r.conDiferencia > 0 ? ` ${r.conDiferencia} con diferencia que volvió a Disponible.` : ""}`,
       );
@@ -136,7 +130,6 @@ export default function ResumenPage() {
               <strong>Solicitud {nro}</strong>
               <small>{lineas[0].site}</small>
             </span>
-            <span className="chip">{lineas[0].esSistemaNuevo ? "Nuevo" : "Antiguo"}</span>
           </div>
           {lineas.map((i) => {
             const falta = faltantes(i);
@@ -181,52 +174,26 @@ export default function ResumenPage() {
                 <small>Validador</small>
                 <strong>{validador.nombreEmpleado}</strong>
               </span>
-              <button type="button" className="sec" disabled={busy} onClick={() => { setValidador(null); setClave(""); }}>
+              <button type="button" className="sec" disabled={busy} onClick={() => setValidador(null)}>
                 Cambiar
               </button>
             </div>
           ) : (
             <>
-              <label>
-                Validador (busque por nombre)
-                <input
-                  value={buscarVal}
-                  onChange={(e) => setBuscarVal(e.target.value)}
-                  placeholder="Escriba el nombre del validador"
-                  autoComplete="off"
-                  disabled={busy}
-                />
-              </label>
+              <span className="filtro-op-titulo">Elija al validador</span>
               <ul className="opciones">
-                {opciones.slice(0, 8).map((o) => (
+                {opciones.map((o) => (
                   <li key={o.idEmpleado}>
-                    <button type="button" className="sec" onClick={() => { setValidador(o); setError(""); }}>
+                    <button type="button" className="sec" disabled={busy} onClick={() => { setValidador(o); setError(""); }}>
                       {o.nombreEmpleado}
                     </button>
                   </li>
                 ))}
-                {opciones.length === 0 && <li><small>Sin resultados.</small></li>}
+                {opciones.length === 0 && !errorValidadores && <li><small>No hay validadores disponibles.</small></li>}
               </ul>
+              {errorValidadores && <p className="error" role="alert">{errorValidadores}</p>}
             </>
           )}
-
-          <label>
-            Clave del validador
-            <span className="clave">
-              <input
-                type={verClave ? "text" : "password"}
-                value={clave}
-                onChange={(e) => setClave(e.target.value)}
-                autoComplete="off"
-                autoCapitalize="none"
-                maxLength={CLAVE_MAX + 5}
-                disabled={busy || !validador}
-              />
-              <button type="button" className="sec ver" onClick={() => setVerClave((v) => !v)} disabled={busy}>
-                {verClave ? "Ocultar" : "Ver"}
-              </button>
-            </span>
-          </label>
 
           {error && <p className="error" role="alert">{error}</p>}
           {pendientesDeAutorizar.length > 0 && (

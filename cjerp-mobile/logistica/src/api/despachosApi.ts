@@ -19,7 +19,10 @@ export type DespachoLinea = {
   rutaImagen?: string | null;
   idEstado: number;
   nomEstado?: string | null;
+  idCliente?: number | null;
+  idProyecto?: number | null;
   idSite?: string | null;
+  correSite?: number | null;
   nombreSite?: string | null;
   nombreProyecto?: string | null;
   nombreCliente?: string | null;
@@ -41,9 +44,32 @@ export type DespacharItem = {
 
 export type OrigenDespacho = "" | "NUEVO" | "ANTIGUO";
 
-export const consultarDespachos = (solicitudes?: string, origen: OrigenDespacho = "") =>
+/** Relación cliente-proyecto-site (mismo catálogo del FiltroOperativoLookup del ERP web). */
+export type FiltroRelacion = {
+  filtroKey: string;
+  idCliente: string;
+  idProyecto: string;
+  idSite: string;
+  correlativo: string;
+  nroInterno?: string | null;
+  nombreCliente?: string | null;
+  nombreProyecto?: string | null;
+  nombreSite?: string | null;
+};
+
+export const listarFiltros = () => httpClient.get<FiltroRelacion[]>(`${BASE}/filtros`);
+
+export const consultarDespachos = (solicitudes?: string, origen: OrigenDespacho = "", relacion?: FiltroRelacion | null) =>
   httpClient.get<DespachoLinea[]>(BASE, {
-    params: { solicitudes: solicitudes?.trim() || undefined, origen: origen || undefined },
+    params: {
+      solicitudes: solicitudes?.trim() || undefined,
+      origen: origen || undefined,
+      // Igual que en el ERP web (x Campo): cliente, proyecto, site y su correlativo.
+      idCliente: relacion ? Number(relacion.idCliente) : undefined,
+      idProyecto: relacion ? Number(relacion.idProyecto) : undefined,
+      idSite: relacion ? relacion.idSite : undefined,
+      correSite: relacion ? Number(relacion.correlativo) : undefined,
+    },
   });
 
 export const listarSeries = (codPap: string, buscar?: string) =>
@@ -63,13 +89,13 @@ export const subirImagen = (archivo: File, nroSolicitud: string, codPap: string,
 
 export type Validador = { idEmpleado: number; nombreEmpleado: string };
 
-/** Empleados con usuario activo que pueden validar el despacho (el servidor excluye a quien despacha). */
+/** Validadores de logística (sp_ListarValidadorLogistica); el servidor excluye a quien despacha. */
 export const listarValidadores = (buscar?: string) =>
   httpClient.get<Validador[]>(`${BASE}/validadores`, { params: { buscar: buscar?.trim() || undefined } });
 
-/** Autoriza y ejecuta el despacho de las líneas preparadas. El servidor comprueba la clave del validador antes de tocar nada. */
-export const autorizarDespacho = (items: DespacharItem[], idValidador: number, claveValidador: string) =>
-  httpClient.post<{ procesadas: number; conDiferencia: number }>(`${BASE}/despachar`, { items, idValidador, claveValidador });
+/** Autoriza y ejecuta el despacho de las líneas preparadas. El validador (IdEmpleado) debe estar en sp_ListarValidadorLogistica: el servidor lo comprueba. */
+export const autorizarDespacho = (items: DespacharItem[], idValidador: number) =>
+  httpClient.post<{ procesadas: number; conDiferencia: number }>(`${BASE}/despachar`, { items, idValidador });
 
 export const rechazar = (items: { nroSolicitud: string; posicion: string }[], observacion: string) =>
   httpClient.post<{ procesadas: number }>(`${BASE}/rechazar`, { items, observacion });

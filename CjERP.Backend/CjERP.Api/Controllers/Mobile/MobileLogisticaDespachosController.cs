@@ -3,6 +3,7 @@ using CjERP.Api.Authorization;
 using CjERP.Api.Configuration;
 using CjERP.Api.Services;
 using CjERP.Application.DTOs;
+using CjERP.Application.Interfaces;
 using CjERP.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -24,17 +25,20 @@ public sealed class MobileLogisticaDespachosController : ControllerBase
     private const string FolderKeyDespachos = "despachos";
 
     private readonly ILogisticaEquiposService _service;
+    private readonly ILookupService _lookup;
     private readonly ISharePointCommercialUploadService _uploads;
     private readonly SharePointOptions _sharePoint;
     private readonly ILogger<MobileLogisticaDespachosController> _logger;
 
     public MobileLogisticaDespachosController(
         ILogisticaEquiposService service,
+        ILookupService lookup,
         ISharePointCommercialUploadService uploads,
         IOptions<SharePointOptions> sharePoint,
         ILogger<MobileLogisticaDespachosController> logger)
     {
         _service = service;
+        _lookup = lookup;
         _uploads = uploads;
         _sharePoint = sharePoint.Value;
         _logger = logger;
@@ -53,6 +57,31 @@ public sealed class MobileLogisticaDespachosController : ControllerBase
     [RequiereMenu(App, Menu, MenuAccion.Ver)]
     public Task<IActionResult> Consultar([FromQuery] LogisticaDespachoConsultaDto consulta, CancellationToken ct)
         => Ejecutar(async () => await _service.ConsultarDespachoAsync(consulta, ct), "consultar los despachos pendientes");
+
+    /// <summary>
+    /// Relaciones cliente-proyecto-site para el filtro (mismo catálogo del FiltroOperativoLookup del ERP web: sp_Importar_FiltroOperativo_Listar).
+    /// Solo los campos que usa el filtro de despachos, para aligerar la respuesta.
+    /// </summary>
+    [HttpGet("filtros")]
+    [RequiereMenu(App, Menu, MenuAccion.Ver)]
+    [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Client)]
+    public Task<IActionResult> Filtros(CancellationToken ct)
+        => Ejecutar(async () =>
+        {
+            var todos = await _lookup.ListarFiltrosOperativosAsync(ct);
+            return todos.Select(f => new
+            {
+                filtroKey = f.FiltroKey,
+                idCliente = f.idCliente,
+                idProyecto = f.idProyecto,
+                idSite = f.idSite,
+                correlativo = f.correlativo,
+                nroInterno = f.nroInterno,
+                nombreCliente = f.nombreCliente?.Trim(),
+                nombreProyecto = f.nombreProyecto?.Trim(),
+                nombreSite = f.nombreSite?.Trim(),
+            }).ToList();
+        }, "consultar los filtros");
 
     /// <summary>Series libres de un material (solo equipos, código 40).</summary>
     [HttpGet("series")]
@@ -114,16 +143,15 @@ public sealed class MobileLogisticaDespachosController : ControllerBase
     public Task<IActionResult> Despachar([FromBody] LogisticaDespachoGrabarDto request, CancellationToken ct)
         => Ejecutar(async () =>
         {
-            // Autorizar = elegir al validador y confirmar con su clave. Se comprueba antes de tocar nada. Es 400 (no 401/403) para no
-            // cerrar la sesion de quien despacha cuando la clave del validador es incorrecta.
+            // Autorizar = elegir al validador (de sp_ListarValidadorLogistica). Se comprueba antes de tocar nada. Es 400 (no 401/403)
+            // para no cerrar la sesion de quien despacha.
             if (request.IdValidador is null or <= 0)
                 throw new InvalidOperationException("Debe elegir al validador del despacho.");
-            await _service.ValidarValidadorDespachoAsync(request.IdValidador.Value, request.ClaveValidador, ResolveIdEmpleadoCj(), ct);
-            request.ClaveValidador = null;
+            await _service.ValidarValidadorDespachoAsync(request.IdValidador.Value, ResolveIdEmpleadoCj(), ct);
             return await _service.GrabarDespachoAsync(request, ResolveUsuario(), ResolveIdEmpleadoCj(), ct);
         }, "despachar");
 
-    /// <summary>Empleados que pueden validar el despacho (usuario activo; se excluye al que despacha). Búsqueda por nombre.</summary>
+    /// <summary>Validadores del despacho: resultado de sp_ListarValidadorLogistica (se excluye al que despacha).</summary>
     [HttpGet("validadores")]
     [RequiereMenu(App, Menu, MenuAccion.Ver)]
     public Task<IActionResult> Validadores([FromQuery] string? buscar, CancellationToken ct)

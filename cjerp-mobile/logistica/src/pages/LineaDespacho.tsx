@@ -130,10 +130,8 @@ export default function LineaDespacho({ linea, onListo }: Props) {
     <div className="linea">
       <div className="linea-cab">
         <strong>{linea.nombreMaterial || linea.codPap}</strong>
-        <span className="chip">{linea.esEquipo ? "Equipo" : "Material"} · pedido {linea.cantSap}</span>
       </div>
       <small>Cód. {linea.codPap} · pos. {linea.posicion}</small>
-      {!linea.esEquipo && <small>Material sin serie: solo equipos (código 40) llevan serie.</small>}
 
       {linea.esEquipo ? (
         <label>

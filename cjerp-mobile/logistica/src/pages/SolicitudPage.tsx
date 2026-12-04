@@ -38,7 +38,6 @@ export default function SolicitudPage() {
       <header className="barra">
         <div>
           <h1>Solicitud {nro}</h1>
-          {cab && <small>{cab.esSistemaNuevo ? "Origen: sistema nuevo" : "Origen: sistema antiguo"}</small>}
         </div>
         <button type="button" className="sec" onClick={() => navigate("/")}>
           Volver

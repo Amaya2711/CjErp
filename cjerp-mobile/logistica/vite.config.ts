@@ -5,10 +5,11 @@ import path from "path";
 
 // Desarrollo por HTTPS (certificado autofirmado): el navegador del celular solo permite la cámara en vivo en conexión segura.
 // Para volver a HTTP: VITE_DEV_HTTP=1 npm run dev:logistica (la cámara en vivo no funcionará por la IP de la PC).
+// Solo aplica al servidor de desarrollo (command === "serve"): el build de producción (Vercel) no lo usa.
 const usarHttps = process.env.VITE_DEV_HTTP !== "1";
 
-export default defineConfig({
-  plugins: [react(), ...(usarHttps ? [basicSsl()] : [])],
+export default defineConfig(({ command }) => ({
+  plugins: [react(), ...(command === "serve" && usarHttps ? [basicSsl()] : [])],
   server: {
     port: 5174,
     host: true,
@@ -21,4 +22,4 @@ export default defineConfig({
       "@cjerp/shared": path.resolve(import.meta.dirname,"../shared/src/index.ts"),
     },
   },
-});
+}));

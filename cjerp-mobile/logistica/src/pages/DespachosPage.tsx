@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getErrorMessage, useSession } from "@cjerp/shared";
-import { consultarDespachos, type DespachoLinea, type OrigenDespacho } from "../api/despachosApi";
+import { consultarDespachos, type DespachoLinea, type FiltroRelacion } from "../api/despachosApi";
 import { claveLinea, usePreparados } from "../preparados";
+import FiltroOperativo from "./FiltroOperativo";
 
 type Grupo = { clave: string; nroSolicitud: string; site: string; proyecto: string; esNuevo: boolean; lineas: DespachoLinea[] };
 
@@ -12,15 +13,16 @@ export default function DespachosPage() {
   const { items } = usePreparados();
   const [lineas, setLineas] = useState<DespachoLinea[]>([]);
   const [filtro, setFiltro] = useState("");
-  const [origen, setOrigen] = useState<OrigenDespacho>("");
+  const [relacion, setRelacion] = useState<FiltroRelacion | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
 
-  const cargar = useCallback(async (solicitudes?: string, origenSel: OrigenDespacho = "") => {
+  // Siempre ambos sistemas (nuevo y antiguo): el origen es solo una etiqueta de referencia en cada solicitud.
+  const cargar = useCallback(async (solicitudes: string | undefined, rel: FiltroRelacion | null) => {
     setCargando(true);
     setError("");
     try {
-      setLineas(await consultarDespachos(solicitudes, origenSel));
+      setLineas(await consultarDespachos(solicitudes, "", rel));
     } catch (e) {
       // 403 = el rol no tiene el menú MOB_LOG_DESPACHOS: el backend manda el mensaje.
       setError(getErrorMessage(e));
@@ -31,7 +33,7 @@ export default function DespachosPage() {
   }, []);
 
   useEffect(() => {
-    void cargar(undefined, "");
+    void cargar(undefined, null);
   }, [cargar]);
 
   const grupos = useMemo<Grupo[]>(() => {
@@ -62,29 +64,28 @@ export default function DespachosPage() {
         className="buscar"
         onSubmit={(e) => {
           e.preventDefault();
-          void cargar(filtro, origen);
+          void cargar(filtro, relacion);
         }}
       >
         <input value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="N.º de solicitud (varios con coma)" inputMode="numeric" />
         <button type="submit">Buscar</button>
       </form>
-      <select
-        aria-label="Origen de la solicitud"
-        value={origen}
-        onChange={(e) => {
-          const v = e.target.value as OrigenDespacho;
-          setOrigen(v);
-          void cargar(filtro, v);
+
+      {/* Mismo filtro Cliente-proyecto-site del ERP web (FiltroOperativoLookup). Al elegir o quitar la relación se vuelve a consultar. */}
+      <FiltroOperativo
+        value={relacion}
+        disabled={cargando}
+        onChange={(r) => {
+          setRelacion(r);
+          void cargar(filtro, r);
         }}
-      >
-        <option value="">Todas (nuevo y antiguo)</option>
-        <option value="NUEVO">Solo sistema nuevo</option>
-        <option value="ANTIGUO">Solo sistema antiguo</option>
-      </select>
+      />
 
       {error && <p className="error" role="alert">{error}</p>}
       {cargando && <p>Cargando…</p>}
-      {!cargando && !error && grupos.length === 0 && <p>No hay despachos pendientes.</p>}
+      {!cargando && !error && grupos.length === 0 && (
+        <p>{relacion || filtro.trim() ? "No hay despachos pendientes con esos filtros." : "No hay despachos pendientes."}</p>
+      )}
 
       {grupos.map((g) => (
         <section key={g.clave} className="card-grupo">
@@ -94,7 +95,7 @@ export default function DespachosPage() {
               <small>{g.site}{g.proyecto ? ` · ${g.proyecto}` : ""}</small>
             </span>
             <span className="chip">
-              {g.esNuevo ? "Nuevo" : "Antiguo"} · {g.lineas.length} {g.lineas.length === 1 ? "línea" : "líneas"}
+              {g.lineas.length} {g.lineas.length === 1 ? "línea" : "líneas"}
               {g.lineas.filter((l) => items.some((i) => i.clave === claveLinea(l.nroSolicitud, l.posicion))).length > 0 &&
                 ` · ${g.lineas.filter((l) => items.some((i) => i.clave === claveLinea(l.nroSolicitud, l.posicion))).length} en resumen`}{" "}
               ›

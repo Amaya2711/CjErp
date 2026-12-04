@@ -65,10 +65,11 @@ parcial solo en no equipos (la diferencia vuelve a Disponible), motivo obligator
 Rol a crear en Seguridad / Roles: "Despachador móvil".
 **Flujo en 2 pestañas (decidido 2026-12-01):** «Despacho» (lista → detalle de la solicitud; serie/escáner, observación, foto) y «Resumen».
 En el detalle, «Agregar al resumen» NO despacha: guarda la línea en el celular (`src/preparados.tsx`, localStorage por usuario). En «Resumen» se elige
-al VALIDADOR (empleado de EmpleadoCj con usuario activo, distinto de quien despacha) y se escribe SU clave; con todo lo obligatorio completo,
-«Autorizar despacho» llama a `POST /despachar` con `idValidador` + `claveValidador` (el servidor comprueba la clave antes de despachar; 400, nunca
-401/403, para no cerrar la sesión; 5 fallos/10 min por pareja). El validador se guarda en `CabSolicitud.IdValidador2`: **`IdValidador` NO** (es el
-aprobador, lo escribe `sp_Logistica_Solicitud_Aprobar`; 4.225 filas lo tienen). El rechazo sigue siendo inmediato (no pasa por el resumen).
+al VALIDADOR de la lista que devuelve `dbo.sp_ListarValidadorLogistica` (empleados con perfil 82; se excluye a quien despacha) y, con todo lo
+obligatorio completo, «Autorizar despacho» llama a `POST /despachar` con `idValidador`. NO hay clave del validador (decisión 2026-12-04: se
+identifica por su IdEmpleado). El servidor exige que el id esté en ese procedimiento y sea distinto de quien despacha (400, nunca 401/403, para no
+cerrar la sesión). El validador se guarda en `CabSolicitud.IdValidador2`: **`IdValidador` NO** (es el aprobador, lo escribe
+`sp_Logistica_Solicitud_Aprobar`; 4.225 filas lo tienen). El rechazo sigue siendo inmediato (no pasa por el resumen).
 
 **Alcance (decidido 2026-12-01, reemplaza la regla anterior de solo lectura):** la app LEE y OPERA (despachar / rechazar) solicitudes de
 AMBOS sistemas. `CabSolicitud.IdWeb = 1` (`esSistemaNuevo`) es solo REFERENCIA (etiqueta y filtro `origen`). Diferencia solo en el
@@ -82,3 +83,16 @@ de `MaterialStock` (Enviado +, Despachado −, diferencia a Disponible), igual q
 - Configurar `SharePoint:FolderPaths:despachos` y ejecutar `Database/Logistica/25` (tras 24) y el menú móvil.
 - Reutilizar la infraestructura móvil existente: `api/mobile/version`, `dispositivos`, `comunicaciones`.
 - SQL del menú: `../CjERP.Backend/Database/Mobile/Logistica/00_menu_mobile_despachos.sql` (no ejecutado).
+
+## Varias apps móviles: una carpeta por app
+Estructura: `cjerp-mobile/shared` (código común) y `cjerp-mobile/<app>` (una carpeta por app: `logistica`, mañana `externos`, etc.). Cada app es
+independiente: su propio `package.json`, `vite.config.ts` (puerto propio: logistica 5174, la siguiente 5175…), `vercel.json`, código de aplicación
+en `SegApp` (`MOB_<APP>`, ver «Login y aplicaciones») y su propio proyecto de Vercel.
+Para crear una app nueva:
+1. Copiar la carpeta de una app existente a `cjerp-mobile/<app>` y renombrar en su `package.json` (`cjerp-mobile-<app>`); cambiar `setAppCodigo("MOB_<APP>")` en `main.tsx` y el puerto en `vite.config.ts`.
+2. Agregarla a `workspaces` y los scripts `dev:<app>` / `build:<app>` en `cjerp-mobile/package.json`; ajustar `-w <app>` en su `vercel.json`.
+3. BD: fila en `SegApp` (+ cargos permitidos), rol propio ligado con `sp_SegRolApp_Asignar`, menú `MOB_<APP>_*` y `[RequiereMenu("MOB_<APP>", ...)]` en sus controladores.
+4. Vercel: proyecto nuevo sobre el mismo repositorio con **Root Directory = `cjerp-mobile/<app>`** (la configuración de build ya viaja en su `vercel.json`;
+   debe estar activo «Include source files outside of the Root Directory», que es el valor por defecto, porque usa `../shared`).
+   Ignored Build Step recomendado (solo reconstruye si cambia la app o `shared`): `git diff --quiet HEAD^ HEAD -- . ../shared`.
+El backend (Railway) y la BD son únicos y los comparten el ERP web y todas las apps: un cambio en `CjERP.Backend` afecta a todas.

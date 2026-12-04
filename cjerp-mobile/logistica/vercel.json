@@ -1,0 +1,20 @@
+{
+  "installCommand": "cd .. && npm install",
+  "buildCommand": "cd .. && npm run build -w logistica",
+  "outputDirectory": "dist",
+  "build": {
+    "env": {
+      "VITE_API_BASE_URL": "/api"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://cjerp-production.up.railway.app/api/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

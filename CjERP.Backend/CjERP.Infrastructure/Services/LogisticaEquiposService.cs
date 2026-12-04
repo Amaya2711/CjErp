@@ -713,31 +713,25 @@ public class LogisticaEquiposService : ILogisticaEquiposService
         int? excluirIdEmpleado,
         CancellationToken cancellationToken = default)
     {
-        const string sql = @"
-            SELECT TOP (50) e.IdEmpleado, e.NombreEmpleado
-            FROM dbo.EmpleadoCj e
-            WHERE ISNULL(e.IdEstado, 1) = 1
-              AND EXISTS (SELECT 1 FROM dbo.Usuario u WHERE u.IdEmpleado = e.IdEmpleado AND u.IdEstado = 1)
-              AND (@Buscar IS NULL OR e.NombreEmpleado LIKE N'%' + @Buscar + N'%')
-              AND (@Excluir IS NULL OR e.IdEmpleado <> @Excluir)
-            ORDER BY e.NombreEmpleado;";
-
+        // La lista sale SOLO de dbo.sp_ListarValidadorLogistica (empleados con el perfil de validador de logistica).
         await using var connection = _sqlCommandFactory.CreateConnection();
         var parametros = new DynamicParameters();
-        parametros.Add("@Buscar", NullIfWhiteSpace(buscar), DbType.String);
-        parametros.Add("@Excluir", excluirIdEmpleado, DbType.Int32);
-        return await EjecutarAsync(() => connection.QueryAsync<LogisticaDespachoValidadorDto>(
-            _sqlCommandFactory.Create(sql, parametros, CommandType.Text, cancellationToken, commandTimeout: 30)));
+        parametros.Add("@IdEmpleado", null, DbType.Int32);
+        var lista = await EjecutarAsync(() => connection.QueryAsync<LogisticaDespachoValidadorDto>(
+            _sqlCommandFactory.Create(ValidadoresSp, parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 30)));
+
+        var texto = NullIfWhiteSpace(buscar);
+        return lista
+            .Where(v => !excluirIdEmpleado.HasValue || v.IdEmpleado != excluirIdEmpleado.Value)
+            .Where(v => texto is null || v.NombreEmpleado.Contains(texto, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(v => v.NombreEmpleado)
+            .ToList();
     }
 
-    // Intentos fallidos con la clave del validador por (quien despacha, validador): evita probar claves una tras otra.
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Fallos, DateTime Desde)> IntentosValidador = new();
-    private const int MaxFallosValidador = 5;
-    private static readonly TimeSpan VentanaValidador = TimeSpan.FromMinutes(10);
+    private const string ValidadoresSp = "dbo.sp_ListarValidadorLogistica";
 
     public async Task ValidarValidadorDespachoAsync(
         int idValidador,
-        string? clave,
         int? idEmpleadoDespachador,
         CancellationToken cancellationToken = default)
     {
@@ -745,39 +739,17 @@ public class LogisticaEquiposService : ILogisticaEquiposService
             throw new InvalidOperationException("Debe elegir al validador.");
         if (idEmpleadoDespachador.HasValue && idEmpleadoDespachador.Value == idValidador)
             throw new InvalidOperationException("El validador debe ser una persona distinta a quien despacha.");
-        if (string.IsNullOrEmpty(clave))
-            throw new InvalidOperationException("Ingrese la clave del validador.");
 
-        var llave = $"{idEmpleadoDespachador}:{idValidador}";
-        if (IntentosValidador.TryGetValue(llave, out var previo))
-        {
-            if (DateTime.UtcNow - previo.Desde > VentanaValidador)
-                IntentosValidador.TryRemove(llave, out _);
-            else if (previo.Fallos >= MaxFallosValidador)
-                throw new InvalidOperationException("Demasiados intentos con la clave del validador. Espere unos minutos e intente de nuevo.");
-        }
-
-        // Misma comparacion que el login (clave en Usuario, collation de la base). Mensaje unico: no revela si el usuario existe.
-        const string sql = @"
-            SELECT COUNT(1)
-            FROM dbo.Usuario u
-            INNER JOIN dbo.EmpleadoCj e ON e.IdEmpleado = u.IdEmpleado
-            WHERE u.IdEmpleado = @IdEmpleado AND u.IdEstado = 1 AND ISNULL(e.IdEstado, 1) = 1 AND u.Clave = @Clave;";
-
+        // El validador se identifica por su IdEmpleado (sin clave) y debe estar en el resultado de sp_ListarValidadorLogistica:
+        // no se acepta un id cualquiera.
         await using var connection = _sqlCommandFactory.CreateConnection();
-        var parametros = new DynamicParameters();
-        parametros.Add("@IdEmpleado", idValidador, DbType.Int32);
-        parametros.Add("@Clave", clave, DbType.String, size: 50);
-        var coincidencias = await connection.ExecuteScalarAsync<int>(
-            _sqlCommandFactory.Create(sql, parametros, CommandType.Text, cancellationToken, commandTimeout: 30));
-
-        if (coincidencias == 0)
-        {
-            IntentosValidador.AddOrUpdate(llave, (1, DateTime.UtcNow), (_, actual) => (actual.Fallos + 1, actual.Desde));
-            throw new InvalidOperationException("La clave del validador no es correcta.");
-        }
-
-        IntentosValidador.TryRemove(llave, out _);
+        var habilitados = new DynamicParameters();
+        habilitados.Add("@IdEmpleado", idValidador, DbType.Int32);
+        var esValidador = (await EjecutarAsync(() => connection.QueryAsync<LogisticaDespachoValidadorDto>(
+            _sqlCommandFactory.Create(ValidadoresSp, habilitados, CommandType.StoredProcedure, cancellationToken, commandTimeout: 30))))
+            .Any(v => v.IdEmpleado == idValidador);
+        if (!esValidador)
+            throw new InvalidOperationException("La persona elegida no es un validador de logística.");
     }
 
     public async Task<LogisticaDespachoGrabarResultDto> GrabarDespachoAsync(
