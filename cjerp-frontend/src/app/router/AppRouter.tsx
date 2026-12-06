@@ -46,6 +46,7 @@ const TesoreriaViaticosPage = lazy(() => import("../../features/finanzas/tesorer
 const TesoreriaGastosAprobarPage = lazy(() => import("../../features/finanzas/tesoreria/gastosaprobar"));
 const TesoreriaPagosV1Page = lazy(() => import("../../features/finanzas/tesoreria/pagos_v1"));
 const TesoreriaPagosV2Page = lazy(() => import("../../features/finanzas/tesoreria/pagos_v2"));
+const TesoreriaPagosBancoPage = lazy(() => import("../../features/finanzas/tesoreria/pagosbanco"));
 const TesoreriaPagarPage = lazy(() => import("../../features/finanzas/tesoreria/pagartesoreria"));
 const TesoreriaPagarV1Page = lazy(() => import("../../features/finanzas/tesoreria/pagartesoreria_v1"));
 const TesoreriaPagarV2Page = lazy(() => import("../../features/finanzas/tesoreria/pagartesoreria_v2"));
@@ -352,6 +353,7 @@ export default function AppRouter() {
             <Route path="/finanzas/tesoreria/gastosaprobar" element={<TesoreriaGastosAprobarPage />} />
             <Route path="/finanzas/tesoreria/pagos_v1" element={<TesoreriaPagosV1Page />} />
             <Route path="/finanzas/tesoreria/pagos_v2" element={<TesoreriaPagosV2Page />} />
+            <Route path="/finanzas/tesoreria/pagosbanco" element={<TesoreriaPagosBancoPage />} />
             <Route path="/finanzas/tesoreria/pagartesoreria" element={<TesoreriaPagarPage />} />
             <Route path="/finanzas/tesoreria/pagartesoreria_v1" element={<TesoreriaPagarV1Page />} />
             <Route path="/finanzas/tesoreria/pagartesoreria_v2" element={<TesoreriaPagarV2Page />} />

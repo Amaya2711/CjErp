@@ -884,6 +884,109 @@ public class LogisticaEquiposService : ILogisticaEquiposService
         return new LogisticaEnvioGrabarResultDto { Procesadas = parametros.Get<int?>("@Procesadas") ?? 0 };
     }
 
+    // ---- Excedente ----
+
+    public async Task<IEnumerable<LogisticaEnvioLineaDto>> ConsultarExcedenteAsync(
+        LogisticaEnvioConsultaDto consulta,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        var parametros = new DynamicParameters();
+        parametros.Add("@Solicitudes", NullIfWhiteSpace(consulta.Solicitudes));
+        parametros.Add("@IdCliente", consulta.IdCliente);
+        parametros.Add("@IdProyecto", consulta.IdProyecto);
+        parametros.Add("@IdSite", NullIfWhiteSpace(consulta.IdSite));
+        parametros.Add("@CorreSite", consulta.CorreSite);
+        return await EjecutarAsync(() => connection.QueryAsync<LogisticaEnvioLineaDto>(
+            _sqlCommandFactory.Create("dbo.sp_Logistica_Excedente_Consultar", parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 120)));
+    }
+
+    public async Task<LogisticaEnvioGrabarResultDto> GrabarExcedenteAsync(
+        LogisticaExcedenteGrabarDto request,
+        string usuario,
+        int? idEmpleadoCj,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.Items is null || request.Items.Count == 0)
+            throw new InvalidOperationException("No hay registros seleccionados.");
+        var nroGuia = NullIfWhiteSpace(request.NroGuia) ?? throw new InvalidOperationException("Debe ingresar el número de la guía de retorno.");
+        // DetSolicitud.NroGuiaExce es nvarchar(50) e ImagenExcedente nvarchar(250).
+        if (nroGuia.Length > 50) throw new InvalidOperationException("El número de guía admite hasta 50 caracteres.");
+        var imagen = NullIfWhiteSpace(request.ImagenExcedente);
+        if (imagen is { Length: > 250 } || request.Items.Any(i => (i.Imagen?.Trim().Length ?? 0) > 250))
+            throw new InvalidOperationException("La ruta de una imagen supera los 250 caracteres que admite DetSolicitud.ImagenExcedente.");
+        if (imagen is null && request.Items.Any(i => string.IsNullOrWhiteSpace(i.Imagen)))
+            throw new InvalidOperationException("Hay líneas sin foto del excedente: cargue la foto de cada línea o una general.");
+        if (request.IdAgencia is null or < 0) throw new InvalidOperationException("Debe seleccionar la agencia de retorno.");
+
+        var parametros = new DynamicParameters();
+        parametros.Add("@Items", JsonSerializer.Serialize(request.Items.Select(i => new { i.NroSolicitud, i.Posicion, i.Imagen }), JsonOptions), DbType.String);
+        parametros.Add("@NroGuia", nroGuia, DbType.String);
+        parametros.Add("@IdAgencia", request.IdAgencia, DbType.Int32);
+        parametros.Add("@ImagenExcedente", imagen, DbType.String);
+        parametros.Add("@Usuario", usuario, DbType.String);
+        parametros.Add("@IdEmpleadoCj", idEmpleadoCj, DbType.Int32);
+        parametros.Add("@IdResponsable", idEmpleadoCj, DbType.Int32);
+        parametros.Add("@Procesadas", dbType: DbType.Int32, direction: ParameterDirection.Output);
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        await EjecutarAsync(() => connection.ExecuteAsync(
+            _sqlCommandFactory.Create("dbo.sp_Logistica_Excedente_Grabar", parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 120)));
+
+        return new LogisticaEnvioGrabarResultDto { Procesadas = parametros.Get<int?>("@Procesadas") ?? 0 };
+    }
+
+    // ---- Recojer ----
+
+    public async Task<IEnumerable<LogisticaEnvioLineaDto>> ConsultarRecojerAsync(
+        LogisticaEnvioConsultaDto consulta,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        var parametros = new DynamicParameters();
+        parametros.Add("@Solicitudes", NullIfWhiteSpace(consulta.Solicitudes));
+        parametros.Add("@IdCliente", consulta.IdCliente);
+        parametros.Add("@IdProyecto", consulta.IdProyecto);
+        parametros.Add("@IdSite", NullIfWhiteSpace(consulta.IdSite));
+        parametros.Add("@CorreSite", consulta.CorreSite);
+        return await EjecutarAsync(() => connection.QueryAsync<LogisticaEnvioLineaDto>(
+            _sqlCommandFactory.Create("dbo.sp_Logistica_Recojer_Consultar", parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 120)));
+    }
+
+    public async Task<LogisticaEnvioGrabarResultDto> GrabarRecojerAsync(
+        LogisticaRecojerGrabarDto request,
+        string usuario,
+        int? idEmpleadoCj,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.Items is null || request.Items.Count == 0)
+            throw new InvalidOperationException("No hay registros seleccionados.");
+        var observacion = NullIfWhiteSpace(request.Observacion);
+        if (observacion is { Length: > 500 })
+            throw new InvalidOperationException("La observación admite hasta 500 caracteres.");
+        // DetSolicitud.ImagenRecojo es nvarchar(300) (script 39).
+        var imagen = NullIfWhiteSpace(request.ImagenRecojo);
+        if (imagen is { Length: > 300 } || request.Items.Any(i => (i.Imagen?.Trim().Length ?? 0) > 300))
+            throw new InvalidOperationException("La ruta de una imagen supera los 300 caracteres que admite DetSolicitud.ImagenRecojo.");
+        if (imagen is null && request.Items.Any(i => string.IsNullOrWhiteSpace(i.Imagen)))
+            throw new InvalidOperationException("Hay líneas sin foto del recojo: cargue la foto de cada línea o una general.");
+
+        var parametros = new DynamicParameters();
+        parametros.Add("@Items", JsonSerializer.Serialize(request.Items.Select(i => new { i.NroSolicitud, i.Posicion, i.Imagen }), JsonOptions), DbType.String);
+        parametros.Add("@Observacion", observacion, DbType.String);
+        parametros.Add("@ImagenRecojo", imagen, DbType.String);
+        parametros.Add("@Usuario", usuario, DbType.String);
+        parametros.Add("@IdEmpleadoCj", idEmpleadoCj, DbType.Int32);
+        parametros.Add("@IdResponsable", idEmpleadoCj, DbType.Int32);
+        parametros.Add("@Procesadas", dbType: DbType.Int32, direction: ParameterDirection.Output);
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        await EjecutarAsync(() => connection.ExecuteAsync(
+            _sqlCommandFactory.Create("dbo.sp_Logistica_Recojer_Grabar", parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 180)));
+
+        return new LogisticaEnvioGrabarResultDto { Procesadas = parametros.Get<int?>("@Procesadas") ?? 0 };
+    }
+
     /// <summary>Los errores de negocio de los SP (THROW 51xxx) se informan al usuario como InvalidOperationException.</summary>
     private static async Task<T> EjecutarAsync<T>(Func<Task<T>> accion)
     {

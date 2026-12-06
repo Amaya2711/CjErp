@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { descargarImagen, origenDeImagen } from "../api/enviosApi";
 
-type Props = { referencia: string; titulo: string; onCerrar: () => void; /** Foto ya disponible en el celular (recién cargada): se muestra directamente. */ urlLocal?: string };
+type Props = { referencia: string; titulo: string; onCerrar: () => void; /** Función de descarga (por defecto la de X ENVIAR; cada etapa usa su propio endpoint y permiso). */ descargar?: (referencia: string) => Promise<Blob>; /** Foto ya disponible en el celular (recién cargada): se muestra directamente. */ urlLocal?: string };
 
 /**
  * Muestra una foto guardada en logística. El servidor la busca en el gestor del sistema ANTIGUO o en SharePoint (sistema NUEVO) según la referencia;
  * aquí solo se descarga (con la sesión) y se enseña. Si es un PDF, se ofrece abrirlo.
  */
-export default function VisorFoto({ referencia, titulo, onCerrar, urlLocal }: Props) {
+export default function VisorFoto({ referencia, titulo, onCerrar, urlLocal, descargar = descargarImagen }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [esPdf, setEsPdf] = useState(false);
   const [error, setError] = useState("");
@@ -23,7 +23,7 @@ export default function VisorFoto({ referencia, titulo, onCerrar, urlLocal }: Pr
       setCargando(false);
       return;
     }
-    descargarImagen(referencia)
+    descargar(referencia)
       .then((blob) => {
         if (cancelado) return;
         creada = URL.createObjectURL(blob);
@@ -48,7 +48,7 @@ export default function VisorFoto({ referencia, titulo, onCerrar, urlLocal }: Pr
       cancelado = true;
       if (creada) URL.revokeObjectURL(creada);
     };
-  }, [referencia, origen, urlLocal]);
+  }, [referencia, origen, urlLocal, descargar]);
 
   return (
     <div className="visor" role="dialog" aria-modal="true" aria-label={titulo}>

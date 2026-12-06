@@ -5,6 +5,8 @@ import { SessionProvider, setAppCodigo } from "@cjerp/shared";
 import App from "./App";
 import { PreparadosProvider } from "./preparados";
 import { EnviadosProvider } from "./enviados";
+import { ExcedentesProvider } from "./excedentes";
+import { RecojerProvider } from "./recojer";
 import "./styles.css";
 
 /** Código de esta app en SegApp: el backend elige el rol de ESTA app y valida usuario activo y cargo antes de crear la sesión. */
@@ -16,7 +18,11 @@ createRoot(document.getElementById("root")!).render(
       <SessionProvider>
         <PreparadosProvider>
           <EnviadosProvider>
-            <App />
+            <ExcedentesProvider>
+              <RecojerProvider>
+                <App />
+              </RecojerProvider>
+            </ExcedentesProvider>
           </EnviadosProvider>
         </PreparadosProvider>
       </SessionProvider>

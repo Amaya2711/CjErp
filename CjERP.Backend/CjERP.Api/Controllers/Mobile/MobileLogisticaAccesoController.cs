@@ -28,19 +28,23 @@ public sealed class MobileLogisticaAccesoController : ControllerBase
     {
         var idUsuario = User.FindFirstValue("IdUsuario");
         if (!string.Equals(User.FindFirstValue("App"), App, StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(idUsuario))
-            return Ok(new { success = true, data = new { despachos = false, envios = false } });
+            return Ok(new { success = true, data = new { despachos = false, envios = false, excedentes = false, recojer = false } });
 
         var acceso = await _permisos.ObtenerAccesoUsuarioAsync(idUsuario, App);
         var despachos = false;
         var envios = false;
+        var excedentes = false;
+        var recojer = false;
         // El rol solo da pertenencia a la app; cada opcion (MOB_LOG_*) la da el permiso individual por empleado
         // (Seguridad / Permisos de acciones), igual que en [RequiereMenu].
         if (acceso.Activo && acceso.Roles.Count > 0)
         {
             despachos = (await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, "MOB_LOG_DESPACHOS")) is { PuedeVer: true };
             envios = (await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, "MOB_LOG_ENVIOS")) is { PuedeVer: true };
+            excedentes = (await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, "MOB_LOG_EXCEDENTES")) is { PuedeVer: true };
+            recojer = (await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, "MOB_LOG_RECOJER")) is { PuedeVer: true };
         }
-        return Ok(new { success = true, data = new { despachos, envios } });
+        return Ok(new { success = true, data = new { despachos, envios, excedentes, recojer } });
     }
 
     [HttpGet("acceso")]
@@ -51,7 +55,9 @@ public sealed class MobileLogisticaAccesoController : ControllerBase
         if (string.IsNullOrWhiteSpace(idUsuario)
             || !string.Equals(User.FindFirstValue("App"), App, StringComparison.OrdinalIgnoreCase)
             || ((await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, "MOB_LOG_DESPACHOS")) is not { PuedeVer: true }
-                && (await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, "MOB_LOG_ENVIOS")) is not { PuedeVer: true }))
+                && (await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, "MOB_LOG_ENVIOS")) is not { PuedeVer: true }
+                && (await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, "MOB_LOG_EXCEDENTES")) is not { PuedeVer: true }
+                && (await _permisos.ObtenerPermisoIndividualMenuAsync(idUsuario, "MOB_LOG_RECOJER")) is not { PuedeVer: true }))
             return StatusCode(StatusCodes.Status403Forbidden, new { success = false, message = "No tiene ninguna opción de logística asignada." });
 
         return Ok(new

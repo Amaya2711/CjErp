@@ -44,6 +44,11 @@ public class LogisticaEnvioLineaDto
     public DateTime? FechaDespacho { get; set; }
     public string? Solicitante { get; set; }
     public bool EsSistemaNuevo { get; set; }
+    // Solo en x Recojer (script 38): datos del retorno del excedente ya registrado.
+    public string? NroGuiaExce { get; set; }
+    public DateTime? FechaExce { get; set; }
+    public string? ImagenExcedente { get; set; }
+    public string? AgenciaRetorno { get; set; }
 
     /// <summary>"ANTIGUO" (codigo numerico del gestor antiguo), "NUEVO" (ruta de SharePoint) o null si no hay foto.</summary>
     public string? OrigenImagen => LogisticaImagenOrigen.Detectar(RutaImagen);
@@ -85,6 +90,27 @@ public class LogisticaEnvioGrabarDto
     public string? Descripcion { get; set; }
     /// <summary>Ruta de la imagen de la guia ya subida (obligatoria).</summary>
     public string? ImagenGuia { get; set; }
+}
+
+/// <summary>Registro del retorno de excedentes (script 37): una guia de retorno, agencia de retorno y foto para todas las lineas.</summary>
+public class LogisticaExcedenteGrabarDto
+{
+    public List<LogisticaEnvioItemDto> Items { get; set; } = new();
+    /// <summary>Guia de retorno (DetSolicitud.NroGuiaExce, 50 caracteres).</summary>
+    public string? NroGuia { get; set; }
+    public int? IdAgencia { get; set; }
+    /// <summary>Foto general del registro (opcional): la usan las lineas que no traen la suya en Items[].Imagen. DetSolicitud.ImagenExcedente, 250 caracteres.</summary>
+    public string? ImagenExcedente { get; set; }
+}
+
+/// <summary>Conformidad del recojo del excedente (script 38): 28 -> 19 y retorno al stock disponible.</summary>
+public class LogisticaRecojerGrabarDto
+{
+    public List<LogisticaEnvioItemDto> Items { get; set; } = new();
+    /// <summary>Observacion opcional (DetSolicitud.Observacion, 500 caracteres).</summary>
+    public string? Observacion { get; set; }
+    /// <summary>Foto general (opcional): la usan las lineas que no traen la suya en Items[].Imagen. DetSolicitud.ImagenRecojo, 300 caracteres.</summary>
+    public string? ImagenRecojo { get; set; }
 }
 
 public class LogisticaEnvioGrabarResultDto

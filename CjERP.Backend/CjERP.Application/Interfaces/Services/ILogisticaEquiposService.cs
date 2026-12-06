@@ -207,6 +207,34 @@ public interface ILogisticaEquiposService
         string usuario,
         int? idEmpleadoCj,
         CancellationToken cancellationToken = default);
+
+    // ---- Excedente ---- (script Database/Logistica/37)
+
+    /// <summary>Lineas con excedente pendiente de registrar el retorno (estados 15, 17, 25).</summary>
+    Task<IEnumerable<LogisticaEnvioLineaDto>> ConsultarExcedenteAsync(
+        LogisticaEnvioConsultaDto consulta,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Registra guia de retorno, agencia de retorno y foto de las lineas indicadas (15/17/25 -> 28). No mueve stock.</summary>
+    Task<LogisticaEnvioGrabarResultDto> GrabarExcedenteAsync(
+        LogisticaExcedenteGrabarDto request,
+        string usuario,
+        int? idEmpleadoCj,
+        CancellationToken cancellationToken = default);
+
+    // ---- Recojer ---- (script Database/Logistica/38)
+
+    /// <summary>Lineas en RECOJO EXCEDENTES (estado 28) pendientes de conformidad.</summary>
+    Task<IEnumerable<LogisticaEnvioLineaDto>> ConsultarRecojerAsync(
+        LogisticaEnvioConsultaDto consulta,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Conformidad del recojo (28 -> 19): mueve el stock Excedente -> Disponible.</summary>
+    Task<LogisticaEnvioGrabarResultDto> GrabarRecojerAsync(
+        LogisticaRecojerGrabarDto request,
+        string usuario,
+        int? idEmpleadoCj,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>PDF y correo de la solicitud de equipos (Constante correo_logistica / correo_logistica_impl).</summary>

@@ -102,6 +102,14 @@ Seguridad · Tesorería/Finanzas (recibos, pagos, cheques, conciliación) · Ord
 ### Cheques
 - FE: `features/finanzas/tesoreria/cheques.tsx`; API `api/chequeService.ts` · BE: C/TesoreriaChequesController → S/ChequeEmpleadoService · SP: `sp_ChequeEmpleado_Listar/Obtener/Insertar/Actualizar`
 
+### Pagos bancarios por correo (Scotiabank, BCP; BBVA fase 2)
+- Lee la casilla Gmail de recibos por **IMAP con contraseña de aplicación** (MailKit, solo lectura) y guarda cada pago; sin conciliación ni envío de resultados. Reemplaza el flujo n8n "RevisiónGMAIL" (mismas reglas: Scotiabank = asunto contiene `Constancia de operación - Transferencia`; BCP = cuerpo contiene `Transferencia a terceros BCP`, tabla `BancoCorreoConfig`).
+- FE: `features/finanzas/tesoreria/pagosbanco.tsx` (ruta `/finanzas/tesoreria/pagosbanco`; pestañas Pagos, No reconocidos, Lectura de correo; DataGridPro) · API `api/bancoPagosService.ts`
+- BE: C/BancoCorreoPagosController (`/api/admin/banco-pagos`: `pagos`, `lecturas`, `configuracion`, `ejecutar`, `reprocesar`, `historial`; acceso administrativo como los otros jobs) → Api/Services/BancoCorreoPagosService + BancoCorreoPagosJobScheduler, Jobs/BancoCorreoPagosJob (Hangfire diario + manual; **nace INACTIVO**), Infrastructure/Repositories/BancoCorreoPagosRepository, Services/BancoCorreo/ (`GmailImapReader`, `ScotiabankCorreoParser`, `BcpCorreoParser`, `BancoCorreoTexto`)
+- Tablas (script `Database/Finanzas/20_BancoCorreoPagos.sql`, menú `21`; **PV: no ejecutados**; NO se autocrean): `BancoCorreoPagosJobConfig/Log`, `BancoCorreoConfig`, `BancoCorreoLectura` (MessageId único; guarda el cuerpo para reprocesar), `BancoPago` (único Banco+NroOperacion cuando existe). Montos en moneda real, nunca convertidos.
+- Credenciales: variables de entorno `BancoCorreo__User` y `BancoCorreo__AppPassword` (no en appsettings). Hasta cargarlas no se puede activar el job.
+- PV: parsers escritos con las capturas/regex de n8n y correos sintéticos; validar con correos reales (HTML de Scotiabank, ¿trae fecha de operación? si no, se usa la fecha del correo). Correos del banco que no se pueden interpretar quedan `NO_RECONOCIDO` y se reprocesan desde la pestaña sin releer Gmail.
+
 ### Conciliación bancaria
 - FE: `features/finanzas/conciliacion_v1.tsx` (multibanco), `conciliacion.tsx` (BCP); API `api/conciliacionService.ts`
 - BE: C/FinanzasConciliacionController → S/ConciliacionBcpService

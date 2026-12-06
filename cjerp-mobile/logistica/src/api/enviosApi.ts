@@ -38,6 +38,11 @@ export type EnvioLinea = {
   fechaDespacho?: string | null;
   solicitante?: string | null;
   esSistemaNuevo: boolean;
+  /** Solo en x Recojer: datos del retorno del excedente ya registrado. */
+  nroGuiaExce?: string | null;
+  fechaExce?: string | null;
+  imagenExcedente?: string | null;
+  agenciaRetorno?: string | null;
 };
 
 export const consultarEnvios = (solicitudes?: string, relacion?: FiltroRelacion | null) =>

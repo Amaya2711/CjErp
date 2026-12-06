@@ -40,6 +40,9 @@ builder.Services.Configure<SmtpSettings>(
     builder.Configuration.GetSection("SmtpSettings"));
 builder.Services.Configure<SharePointOptions>(
     builder.Configuration.GetSection(SharePointOptions.SectionName));
+// Casilla Gmail de pagos bancarios: usuario y contraseña de aplicación solo por variables de entorno (BancoCorreo__User / BancoCorreo__AppPassword).
+builder.Services.Configure<BancoCorreoSettings>(
+    builder.Configuration.GetSection("BancoCorreo"));
 builder.Services.Configure<GraphMailSettings>(options =>
 {
     builder.Configuration.GetSection(GraphMailSettings.SectionName).Bind(options);
@@ -302,6 +305,12 @@ builder.Services.AddScoped<IAsistenciaSharePointJobScheduler, AsistenciaSharePoi
 builder.Services.AddScoped<IGastosExcelSharePointRepository, GastosExcelSharePointRepository>();
 builder.Services.AddScoped<IGastosExcelSharePointService, GastosExcelSharePointService>();
 builder.Services.AddScoped<IGastosExcelSharePointJobScheduler, GastosExcelSharePointJobScheduler>();
+builder.Services.AddScoped<IBancoCorreoPagosRepository, BancoCorreoPagosRepository>();
+builder.Services.AddScoped<IBancoCorreoReader, CjERP.Infrastructure.Services.BancoCorreo.GmailImapReader>();
+builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.ScotiabankCorreoParser>();
+builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.BcpCorreoParser>();
+builder.Services.AddScoped<IBancoCorreoPagosService, BancoCorreoPagosService>();
+builder.Services.AddScoped<IBancoCorreoPagosJobScheduler, BancoCorreoPagosJobScheduler>();
 builder.Services.AddScoped<IEmpleadosListaSharePointRepository, EmpleadosListaSharePointRepository>();
 builder.Services.AddScoped<IEmpleadosListaSharePointService, EmpleadosListaSharePointService>();
 builder.Services.AddScoped<IEmpleadosListaSharePointJobScheduler, EmpleadosListaSharePointJobScheduler>();
@@ -549,6 +558,15 @@ app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
     catch (Exception ex)
     {
         app.Logger.LogWarning(ex, "No se pudo programar el job de gastos Excel (GASTOS_EXCEL_SHAREPOINT).");
+    }
+    try
+    {
+        // Nace inactivo (hasta cargar las credenciales de Gmail); si las tablas aun no existen (script Finanzas/20) solo se avisa.
+        await scope.ServiceProvider.GetRequiredService<IBancoCorreoPagosJobScheduler>().ReprogramarAsync();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "No se pudo programar el job de pagos bancarios por correo (BANCO_CORREO_PAGOS).");
     }
     try
     {
