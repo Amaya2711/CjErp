@@ -1,9 +1,11 @@
 {
   "name": "cjerp-mobile",
   "private": true,
-  "workspaces": ["shared", "logistica"],
+  "workspaces": ["shared", "logistica", "gerencia"],
   "scripts": {
     "dev:logistica": "npm run dev -w logistica",
-    "build:logistica": "npm run build -w logistica"
+    "build:logistica": "npm run build -w logistica",
+    "dev:gerencia": "npm run dev -w gerencia",
+    "build:gerencia": "npm run build -w gerencia"
   }
 }

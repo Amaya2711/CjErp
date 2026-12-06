@@ -88,6 +88,29 @@ de `MaterialStock` (Enviado +, Despachado −, diferencia a Disponible), igual q
 - Reutilizar la infraestructura móvil existente: `api/mobile/version`, `dispositivos`, `comunicaciones`.
 - SQL del menú: `../CjERP.Backend/Database/Mobile/Logistica/00_menu_mobile_despachos.sql` (no ejecutado).
 
+## App gerencia: aprobar pagos (APROBAR / RE-APROBAR / % FICTICIO > 70 / HORMIGA)
+
+App `MOB_GERENCIA` (`gerencia/`, puerto 5175, `npm run dev:gerencia`). Réplica móvil de las bandejas **Aprobar** (Planilla.Estado 0) y **Re-aprobar** (6) de
+`/finanzas/tesoreria/pagos_v2`. Menú principal con una opción por bandeja; cada opción = un menú de `SegMenu` (`MOB_GER_APROBAR`, `MOB_GER_REAPROBAR`,
+  `MOB_GER_FICTICIO`, `MOB_GER_HORMIGA`). **HORMIGA** = Estado 10 con % Ficticio <= 70 (aprobar = codEstado 1; sin Regularizar). **% FICTICIO > 70** = estados 6 y 10 con
+  % Ficticio > 70, agrupada por estado de planilla: Re-aprobar procesa cada recibo según su estado (6 → 6, 10 → 1); Regularizar solo los de estado 6 (el cliente envía
+  `estado` de cada recibo y el SP revalida la transición).
+- **Permisos como logística:** el rol "GERENCIA MOVIL" solo da pertenencia a la app; cada opción se da por **permiso individual por empleado**
+  (Seguridad / Permisos de acciones, tipo menú): *Ver* = entrar y consultar, *Ejecutar* = aprobar/re-aprobar/rechazar/observar. `RequiereMenuAttribute`
+  trata `MOB_GER_*` como `MOB_LOG_*` (`soloIndividual`). No todos los usuarios de la app ven ambas opciones. `SegApp.CargosPermitidos = '50'`.
+- Backend: `Controllers/Mobile/MobileGerenciaAccesoController.cs` (`api/mobile/gerencia`: `menus`, `acceso`) y `MobileGerenciaPagosController.cs`
+  (`api/mobile/gerencia/pagos`: `aprobar` / `reaprobar` / `hormiga` / `ficticio` (listas), `aprobar/contador`, `detalle/{resumen|suma-responsable|historial-sitio|historial-oc}`, y
+  acciones `{aprobar|reaprobar}/{aprobar|reaprobar|rechazar|observar}` `hormiga/{aprobar|rechazar|observar}`, `ficticio/{reaprobar|rechazar|observar|regularizar}` y `{aprobar|reaprobar}/regularizar`). Reutiliza `IPlanillaConsultaService` (`pagos-v1`, `planilla-ot-resumen`,
+  `planilla-oc-resumen`) y `IPlanillaService.ProcesarAprobacionMasivaAsync`: mismos SP que la web. El **código de estado lo decide el servidor**
+  (aprobar 10, re-aprobar 6, observar 2, rechazar 3; regularizar = aprobar 10 (en APROBAR) o re-aprobar 6 (en RE-APROBAR) con `idRegularizar = 1`, no genera depósito); observar/rechazar exigen motivo; bloques de 40. El % Ficticio y el consumo de OC se calculan en el
+  servidor igual que `pagos_v2` (Re-aprobar oculta los de % Ficticio > 70, como la web).
+- SQL (no ejecutado): `../CjERP.Backend/Database/Mobile/Gerencia/00_app_menus_gerencia.sql` (SegApp, rol, perfil y los menús APROBAR/RE-APROBAR; requiere `Seguridad/02`)
+  y `01_menus_hormiga_ficticio.sql` (menús HORMIGA y % FICTICIO).
+- Lo que **no** hay aún (siguientes pasos): Exportar, Observadas/Total Órdenes, cambio manual de estado, edición del gasto, tipos de
+  cambio editables (el servidor usa los valores por defecto de la web: 3.50 / 3.80 / 0.057 / 0.0010 — `TODO(backend)`: tomarlos de una constante).
+- Diferencias deliberadas con la web: la lista llega completa y se pagina en el celular (40 en 40); Resumen muestra consumo de OT/OC sin el detalle de
+  conversión por moneda; «Suma resp.» muestra los recibos del responsable con su total por moneda real.
+
 ## Varias apps móviles: una carpeta por app
 Estructura: `cjerp-mobile/shared` (código común) y `cjerp-mobile/<app>` (una carpeta por app: `logistica`, mañana `externos`, etc.). Cada app es
 independiente: su propio `package.json`, `vite.config.ts` (puerto propio: logistica 5174, la siguiente 5175…), `vercel.json`, código de aplicación

@@ -97,9 +97,11 @@ internal sealed class RequiereMenuFilter : IAsyncActionFilter
         }
 
         var autorizado = false;
-        // Menus de logistica movil (MOB_LOG_*): el permiso es SOLO el individual por empleado (Seguridad / Permisos de acciones).
-        // El rol unicamente da pertenencia a la app; si no, un rol compartido daria todas las opciones a todos sus usuarios.
-        var soloIndividual = _codigoMenu.StartsWith("MOB_LOG_", StringComparison.OrdinalIgnoreCase);
+        // Menus de logistica movil (MOB_LOG_*) y de Gerencia movil (MOB_GER_*): el permiso es SOLO el individual por empleado
+        // (Seguridad / Permisos de acciones). El rol unicamente da pertenencia a la app; si no, un rol compartido daria todas las
+        // opciones a todos sus usuarios.
+        var soloIndividual = _codigoMenu.StartsWith("MOB_LOG_", StringComparison.OrdinalIgnoreCase)
+            || _codigoMenu.StartsWith("MOB_GER_", StringComparison.OrdinalIgnoreCase);
         foreach (var idRol in soloIndividual ? Array.Empty<int>() : acceso.Roles)
         {
             var permisos = await ObtenerPermisosAsync(idRol);
