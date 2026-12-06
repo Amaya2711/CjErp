@@ -17,6 +17,12 @@ namespace CjERP.Infrastructure.Services
         private const int IdCreacionPorDefecto = 999;
         private const string AppWeb = "WEB";
 
+        /// <summary>
+        /// Apps moviles abiertas a TODO usuario activo: no exigen rol (SegRolApp), cargo ni fila en SegApp. Solo se valida que el usuario
+        /// este activo (Usuario.IdEstado = 1). Si existe una fila en SegApp con EsActivo = 0 la app se considera apagada.
+        /// </summary>
+        private static readonly HashSet<string> AppsAbiertasAUsuariosActivos = new(StringComparer.OrdinalIgnoreCase) { "MOB_ASISTENCIA" };
+
         private readonly ISqlCommandFactory _sqlCommandFactory;
         private readonly ISegMenuService _segMenuService;
         private readonly ILogger<AuthService> _logger;
@@ -125,15 +131,18 @@ namespace CjERP.Infrastructure.Services
             Microsoft.Data.SqlClient.SqlConnection connection, LoginResponseDto usuario, string app, bool appsConfiguradas,
             CancellationToken cancellationToken)
         {
-            if (!appsConfiguradas)
+            var abierta = AppsAbiertasAUsuariosActivos.Contains(app);
+            if (!appsConfiguradas && !abierta)
                 throw new AccesoAplicacionException("Las aplicaciones moviles aun no estan habilitadas en el servidor.");
 
-            var cfg = await connection.QueryFirstOrDefaultAsync<AppFila>(
-                _sqlCommandFactory.Create(
-                    "SELECT CargosPermitidos, EsActivo FROM dbo.SegApp WHERE CodigoApp = @App",
-                    new { App = app },
-                    cancellationToken: cancellationToken));
-            if (cfg == null || !cfg.EsActivo)
+            var cfg = appsConfiguradas
+                ? await connection.QueryFirstOrDefaultAsync<AppFila>(
+                    _sqlCommandFactory.Create(
+                        "SELECT CargosPermitidos, EsActivo FROM dbo.SegApp WHERE CodigoApp = @App",
+                        new { App = app },
+                        cancellationToken: cancellationToken))
+                : null;
+            if (abierta ? cfg is { EsActivo: false } : (cfg == null || !cfg.EsActivo))
                 throw new AccesoAplicacionException("Aplicacion no disponible.");
 
             var idUsuario = usuario.IdUsuario.Trim();
@@ -147,6 +156,19 @@ namespace CjERP.Infrastructure.Services
             if (estado != 1)
                 throw new AccesoAplicacionException("El usuario esta inactivo.");
 
+            // Apps abiertas: ademas del usuario, el empleado (EmpleadoCj.IdActivo, mismo criterio que Contratos: NULL = activo) debe estar activo.
+            // Si el usuario no tiene fila de empleado no se bloquea aqui (los endpoints responden que falta el empleado).
+            if (abierta && usuario.CodEmp is > 0)
+            {
+                var empleadoActivo = await connection.ExecuteScalarAsync<int?>(
+                    _sqlCommandFactory.Create(
+                        "SELECT TOP (1) CASE WHEN ISNULL(IdActivo, 1) = 1 THEN 1 ELSE 0 END FROM dbo.EmpleadoCj WHERE IdEmpleado = @IdEmpleadoCj",
+                        new { IdEmpleadoCj = usuario.CodEmp!.Value },
+                        cancellationToken: cancellationToken));
+                if (empleadoActivo == 0)
+                    throw new AccesoAplicacionException("El empleado esta inactivo.");
+            }
+
             usuario.IdCargo = usuario.CodEmp is > 0
                 ? await connection.ExecuteScalarAsync<int?>(
                     _sqlCommandFactory.Create(
@@ -155,7 +177,7 @@ namespace CjERP.Infrastructure.Services
                         cancellationToken: cancellationToken))
                 : null;
 
-            if (!string.IsNullOrWhiteSpace(cfg.CargosPermitidos))
+            if (!abierta && !string.IsNullOrWhiteSpace(cfg!.CargosPermitidos))
             {
                 var permitidos = cfg.CargosPermitidos.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(c => int.TryParse(c, out var n) ? n : (int?)null)
@@ -163,6 +185,10 @@ namespace CjERP.Infrastructure.Services
                 if (usuario.IdCargo is not int cargo || !permitidos.Contains(cargo))
                     throw new AccesoAplicacionException("Esta aplicacion no esta habilitada para su cargo.");
             }
+
+            // App abierta: no se exige rol; el usuario entra con los datos de perfil que ya devolvio el login.
+            if (abierta)
+                return;
 
             var fila = await connection.QueryFirstOrDefaultAsync<PerfilRolFila>(
                 _sqlCommandFactory.Create(

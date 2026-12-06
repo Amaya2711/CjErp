@@ -296,6 +296,7 @@ builder.Services.AddScoped<IAsistenciaReporteService, AsistenciaReporteService>(
 builder.Services.AddScoped<IAsistenciaValidarCampoService, AsistenciaValidarCampoService>();
 builder.Services.AddScoped<IReporteRepository, ReporteRepository>();
 builder.Services.AddScoped<IAsistenciaSharePointRepository, AsistenciaSharePointRepository>();
+builder.Services.AddScoped<IMobileAsistenciaRepository, MobileAsistenciaRepository>();
 builder.Services.AddScoped<IAsistenciaSharePointService, AsistenciaSharePointService>();
 builder.Services.AddScoped<IPlanillaBoletaRepository, PlanillaBoletaRepository>();
 builder.Services.AddScoped<IReportePdfService, ReportePdfService>();

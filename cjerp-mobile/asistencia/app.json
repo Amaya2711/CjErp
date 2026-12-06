@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "mobile-app-fresh",
+    "slug": "mobile-app-fresh",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "platforms": [
+      "android",
+      "ios",
+      "web"
+    ],
+    "web": {
+      "favicon": "./assets/logoCj.png",
+      "output": "single",
+      "bundler": "metro"
+    },
+    "android": {
+      "package": "com.mas2711.mobileappfresh",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "isIosBackgroundLocationEnabled": true,
+          "locationWhenInUsePermission": "Permitir que la app use su ubicacion para registrar asistencia.",
+          "locationAlwaysAndWhenInUsePermission": "Permitir que la app siga usando su ubicacion entre INGRESO y SALIDA.",
+          "locationAlwaysPermission": "Permitir que la app siga usando su ubicacion entre INGRESO y SALIDA."
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "30dc358d-94b7-4c65-af8e-048269be241f"
+      }
+    },
+    "owner": "mas2711"
+  }
+}

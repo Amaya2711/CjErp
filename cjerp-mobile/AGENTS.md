@@ -100,3 +100,12 @@ Para crear una app nueva:
    debe estar activo «Include source files outside of the Root Directory», que es el valor por defecto, porque usa `../shared`).
    Ignored Build Step recomendado (solo reconstruye si cambia la app o `shared`): `git diff --quiet HEAD^ HEAD -- . ../shared`.
 El backend (Railway) y la BD son únicos y los comparten el ERP web y todas las apps: un cambio en `CjERP.Backend` afecta a todas.
+
+## Excepción: `asistencia/` (Expo / React Native, no es web)
+`asistencia/` es la app nativa de asistencia remota de trabajadores de campo (antes el repo aparte `Cj_Movil_Empleados`). Es la única app que NO usa
+Vite/React 19 ni `shared/` (Expo 51 usa React 18 y módulos nativos), por eso **no está en `workspaces`** y se instala por separado (`cd asistencia && npm install`).
+- Backend: solo `api/mobile/asistencia/...` (`MobileAsistenciaController`), app `MOB_ASISTENCIA`. **Abierta a todo usuario activo**: sin rol, cargo ni menú (`AppsAbiertasAUsuariosActivos` en `AuthService` + `[RequiereAppActiva]`); solo se valida `Usuario.IdEstado = 1` y `EmpleadoCj.IdActivo` (NULL = activo). No crear rol ni SegApp para ella. SQL (solo tablas de tracking) en `../CjERP.Backend/Database/Mobile/Asistencia/` (no ejecutado).
+- La URL de producción y el puerto de desarrollo del backend NO se editan en la app: `asistencia/scripts/sync-api-url.mjs` los lee de `shared/src/httpClient.ts` y de
+  `CjERP.Api/Properties/launchSettings.json` y genera `src/apiBase.generated.js` (corre solo en `npm start/android/ios/build`). Si cambia el backend, se actualiza ese archivo con `npm run sync-api`.
+- No copiar el `.env` del repo antiguo: su `EXPO_PUBLIC_API_BASE_URL` apuntaba al backend Node y pisaría la URL del backend de la solución.
+- El empleado sale siempre del token (claim `CodEmp`), nunca del cuerpo de la petición.
