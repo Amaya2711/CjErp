@@ -75,7 +75,8 @@ const COLUMNAS_DETALLE: GridColumn<SolicitudDetalle>[] = [
 const claveDetalle = (fila: SolicitudDetalle) => `${fila.posicion ?? ""}|${fila.codPap ?? ""}|${fila.serie ?? ""}`;
 
 /** Pestaña "Historial": todas las solicitudes registradas (cualquier estado), con filtros. Solo consulta. */
-export default function HistorialTab() {
+/** `soloConsulta`: sin rechazos (se usa en la página de despacho para buscar cualquier solicitud y ver su detalle). */
+export default function HistorialTab({ soloConsulta = false, stateKey = "logistica-solicitud-historial" }: { soloConsulta?: boolean; stateKey?: string }) {
   const [fechaIni, setFechaIni] = useState(() => fechaIso(30));
   const [fechaFin, setFechaFin] = useState(() => fechaIso());
   const [nro, setNro] = useState("");
@@ -236,7 +237,13 @@ export default function HistorialTab() {
     }
   };
 
-  const columnasDetalle = useMemo<GridColumn<SolicitudDetalle>[]>(() => [
+  // En la página de despacho (solo consulta) se agrupa por solicitud y los grupos arrancan contraídos.
+  const columnasCabecera = useMemo<GridColumn<SolicitudHistorial>[]>(
+    () => (soloConsulta ? COLUMNAS.map((c) => (c.dataField === "nroSolicitud" ? { ...c, groupIndex: 0 } : c)) : COLUMNAS),
+    [soloConsulta],
+  );
+
+  const columnasDetalle = useMemo<GridColumn<SolicitudDetalle>[]>(() => soloConsulta ? COLUMNAS_DETALLE : [
     ...COLUMNAS_DETALLE,
     {
       dataField: "accion",
@@ -259,7 +266,7 @@ export default function HistorialTab() {
           </button>
         ) : null,
     },
-  ], [procesando, pedirRechazoPosicion]);
+  ], [procesando, pedirRechazoPosicion, soloConsulta]);
 
   const limpiar = () => {
     setFechaIni(fechaIso(30));
@@ -315,9 +322,11 @@ export default function HistorialTab() {
           {cargando ? "Buscando…" : "Buscar"}
         </button>
         <button type="button" onClick={limpiar} disabled={cargando} style={styles.secondary}>Limpiar</button>
-        <button type="button" onClick={pedirRechazo} disabled={procesando || cargando} style={styles.secondary} title="Rechaza las solicitudes marcadas (x aprobar o sin aprobación) y devuelve el stock a Disponible.">
-          {procesando ? "Rechazando…" : "Rechazar"}
-        </button>
+        {soloConsulta ? null : (
+          <button type="button" onClick={pedirRechazo} disabled={procesando || cargando} style={styles.secondary} title="Rechaza las solicitudes marcadas (x aprobar o sin aprobación) y devuelve el stock a Disponible.">
+            {procesando ? "Rechazando…" : "Rechazar"}
+          </button>
+        )}
         <span style={styles.resumen}>
           {consultado ? `Solicitudes: ${filas.length}. Unidades: ${totalUnidades}. ` : ""}Marcadas: {seleccion.length}. Doble clic en una solicitud para ver su detalle.
         </span>
@@ -329,19 +338,20 @@ export default function HistorialTab() {
       <div style={styles.gridHost}>
         <DataGridPro<SolicitudHistorial>
           dataSource={filas}
-          columns={COLUMNAS}
+          columns={columnasCabecera}
           keyExpr="nroSolicitud"
           height="fill"
           loading={cargando}
           noDataText="No hay solicitudes con esos filtros."
-          stateStoringKey="logistica-solicitud-historial"
-          selection="multiple"
+          stateStoringKey={stateKey}
+          selection={soloConsulta ? "none" : "multiple"}
           selectedKeys={seleccion}
           selectionDisabled={procesando}
           isRowSelectable={(fila) => fila.idEstado !== ESTADO_RECHAZADA}
           rowStyle={(fila) => (fila.idEstado === ESTADO_RECHAZADA ? FONDO_RECHAZADA : undefined)}
           onSelectionChanged={setSeleccion}
           onRowDoubleClick={(fila) => void verDetalle(fila)}
+          autoExpandAll={!soloConsulta}
           showSearchPanel={false}
           allowExport
           exportFileName="historial_solicitudes"

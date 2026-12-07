@@ -36,7 +36,8 @@ const GestionEquiposDemoPage = lazy(() => import("../../features/logistica/gesti
 const GestionEquiposAllPage = lazy(() => import("../../features/logistica/gestionequipos/all"));
 const CampoEquipoPage = lazy(() => import("../../features/logistica/gestionequipos/campoequipo"));
 const AprobarEquipoPage = lazy(() => import("../../features/logistica/gestionequipos/aprobar"));
-const CierreEquipoPage = lazy(() => import("../../features/logistica/gestionequipos/cierre"));
+const DespachoEquipoPage = lazy(() => import("../../features/logistica/gestionequipos/despacho"));
+const CierreEquipoPage =lazy(() => import("../../features/logistica/gestionequipos/cierre"));
 const ReporteResponsablePage = lazy(() => import("../../features/reportes/gerencial/responsable"));
 const SolicitudEquipoPage = lazy(() => import("../../features/logistica/gestionequipos/solicitudequipo"));
 const TesoreriaDepositoPage = lazy(() => import("../../features/finanzas/tesoreria/deposito"));
@@ -325,6 +326,10 @@ export default function AppRouter() {
             <Route
               path="/logistica/gestionequipos/cierre"
               element={<CierreEquipoPage />}
+            />
+            <Route
+              path="/logistica/gestionequipos/despacho"
+              element={<DespachoEquipoPage />}
             />
             <Route
               path="/logistica/gestionequipos/recojo"
