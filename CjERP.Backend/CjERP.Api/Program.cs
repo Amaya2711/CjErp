@@ -287,6 +287,7 @@ builder.Services.AddHttpClient<INoticiasGerencialesService, NoticiasGerencialesS
 });
 builder.Services.AddScoped<ILogisticaRecojoService, LogisticaRecojoService>();
 builder.Services.AddScoped<ILogisticaEquiposService, LogisticaEquiposService>();
+builder.Services.AddScoped<IPlantaService, PlantaService>();
 builder.Services.AddScoped<ILogisticaSolicitudCorreoService, LogisticaSolicitudCorreoService>();
 builder.Services.AddScoped<ILogisticaReembolsoService, LogisticaReembolsoService>();
 builder.Services.AddScoped<ILogisticaSuministroService, LogisticaSuministroService>();
