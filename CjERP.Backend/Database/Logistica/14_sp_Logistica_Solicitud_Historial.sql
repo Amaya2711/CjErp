@@ -3,6 +3,7 @@
    Lista las solicitudes registradas (CabSolicitud) en cualquier estado, con filtros opcionales. Solo lectura.
    Estado: nombre de Constante 'ESTADO_LOG' (PV: confirmar que el correlativo coincide con CabSolicitud.IdEstado).
    Lineas / Cantidad: filas de destino (DetSolicitud.IdDespacho = 1) de la solicitud.
+   @Serie: solicitudes que tienen esa serie (coincidencia parcial) en alguna linea; como el numero, ignora el rango de fechas.
    Sin filtro de fechas toma los ultimos 30 dias para no recorrer toda la tabla.
 ------------------------------------------------------------------------------------------------ */
 CREATE OR ALTER PROCEDURE dbo.sp_Logistica_Solicitud_Historial
@@ -15,7 +16,8 @@ CREATE OR ALTER PROCEDURE dbo.sp_Logistica_Solicitud_Historial
   @IdSite       nvarchar(50)  = NULL,
   @CorreSite    int           = NULL,
   @Solicitante  nvarchar(100) = NULL,
-  @Usuario      nvarchar(50)  = NULL
+  @Usuario      nvarchar(50)  = NULL,
+  @Serie        nvarchar(100) = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -23,7 +25,8 @@ BEGIN
   SET @NroSolicitud = NULLIF(LTRIM(RTRIM(@NroSolicitud)), N'');
   SET @Solicitante  = NULLIF(LTRIM(RTRIM(@Solicitante)), N'');
   SET @Usuario      = NULLIF(LTRIM(RTRIM(@Usuario)), N'');
-  IF @NroSolicitud IS NULL
+  SET @Serie        = NULLIF(LTRIM(RTRIM(@Serie)), N'');
+  IF @NroSolicitud IS NULL AND @Serie IS NULL
   BEGIN
     IF @FechaFin IS NULL SET @FechaFin = CAST(CONVERT(datetime, SYSDATETIMEOFFSET() AT TIME ZONE 'SA Pacific Standard Time') AS date);
     IF @FechaIni IS NULL SET @FechaIni = DATEADD(DAY, -30, @FechaFin);
@@ -63,6 +66,8 @@ BEGIN
     AND (@IdSite IS NULL OR (a.IdSite = @IdSite AND a.CorreSite = ISNULL(@CorreSite, a.CorreSite)))
     AND (@Solicitante IS NULL OR sol.NombreEmpleado LIKE N'%' + @Solicitante + N'%')
     AND (@Usuario IS NULL OR CAST(a.Usuario AS nvarchar(50)) = @Usuario)
+    AND (@Serie IS NULL OR EXISTS (SELECT 1 FROM dbo.DetSolicitud x
+                                    WHERE x.NroSolicitud = a.NroSolicitud AND CAST(x.Serie AS nvarchar(100)) LIKE N'%' + @Serie + N'%'))
   ORDER BY a.FechaCreacion DESC, TRY_CONVERT(bigint, a.NroSolicitud) DESC;
 END;
 GO

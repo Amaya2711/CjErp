@@ -80,6 +80,7 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
   const [fechaIni, setFechaIni] = useState(() => fechaIso(30));
   const [fechaFin, setFechaFin] = useState(() => fechaIso());
   const [nro, setNro] = useState("");
+  const [serie, setSerie] = useState("");
   const [idEstado, setIdEstado] = useState("");
   const [solicitante, setSolicitante] = useState("");
   const [usaRelacion, setUsaRelacion] = useState(false);
@@ -104,7 +105,8 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
     const f = usaRelacion ? relacion.filtro : undefined;
     if (usaRelacion && !f) return setError("Seleccione la relación cliente-proyecto-site.");
     const numero = nro.trim();
-    if (!numero && fechaIni && fechaFin && fechaIni > fechaFin) return setError("La fecha inicial no puede ser mayor que la final.");
+    const serieBuscada = serie.trim();
+    if (!numero && !serieBuscada && fechaIni && fechaFin && fechaIni > fechaFin) return setError("La fecha inicial no puede ser mayor que la final.");
     setError("");
     setCargando(true);
     setSeleccion([]);
@@ -113,9 +115,10 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
     try {
       const datos = await listarHistorialSolicitudes({
         // Con número de solicitud se ignoran las fechas: se busca esa solicitud en todo el historial.
-        fechaIni: numero ? undefined : fechaIni || undefined,
-        fechaFin: numero ? undefined : fechaFin || undefined,
+        fechaIni: numero || serieBuscada ? undefined : fechaIni || undefined,
+        fechaFin: numero || serieBuscada ? undefined : fechaFin || undefined,
         nroSolicitud: numero || undefined,
+        serie: serieBuscada || undefined,
         idEstado: idEstado ? Number(idEstado) : undefined,
         idCliente: f?.idCliente,
         idProyecto: f?.idProyecto,
@@ -130,7 +133,7 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
     } finally {
       setCargando(false);
     }
-  }, [usaRelacion, relacion, nro, fechaIni, fechaFin, idEstado, solicitante]);
+  }, [usaRelacion, relacion, nro, serie, fechaIni, fechaFin, idEstado, solicitante]);
 
   // Al abrir la pestaña se muestran los últimos 30 días.
   useEffect(() => {
@@ -288,11 +291,11 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
       <div style={styles.panel}>
         <label style={styles.check}>
           Desde
-          <input type="date" value={fechaIni} onChange={(e) => setFechaIni(e.target.value)} disabled={nro.trim() !== ""} style={styles.input} />
+          <input type="date" value={fechaIni} onChange={(e) => setFechaIni(e.target.value)} disabled={nro.trim() !== "" || serie.trim() !== ""} style={styles.input} />
         </label>
         <label style={styles.check}>
           Hasta
-          <input type="date" value={fechaFin} onChange={(e) => setFechaFin(e.target.value)} disabled={nro.trim() !== ""} style={styles.input} />
+          <input type="date" value={fechaFin} onChange={(e) => setFechaFin(e.target.value)} disabled={nro.trim() !== "" || serie.trim() !== ""} style={styles.input} />
         </label>
         <input
           value={nro}
@@ -300,6 +303,14 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
           onKeyDown={alEnter}
           placeholder="Nro. de solicitud"
           title="Con número de solicitud se ignoran las fechas."
+          style={{ ...styles.input, width: 150 }}
+        />
+        <input
+          value={serie}
+          onChange={(e) => setSerie(e.target.value)}
+          onKeyDown={alEnter}
+          placeholder="Serie"
+          title="Solicitudes que contienen esa serie (coincidencia parcial). Se ignoran las fechas."
           style={{ ...styles.input, width: 150 }}
         />
         <select value={idEstado} onChange={(e) => setIdEstado(e.target.value)} style={styles.input} aria-label="Estado">

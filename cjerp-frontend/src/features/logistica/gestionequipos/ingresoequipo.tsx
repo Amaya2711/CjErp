@@ -2,6 +2,7 @@ import EtapasPage, { type EtapaTab } from "./equipos/EtapasPage";
 import EstadoTab from "./equipos/ingreso/EstadoTab";
 import PedidoTab from "./equipos/ingreso/PedidoTab";
 import SeriesTab from "./equipos/ingreso/SeriesTab";
+import HistorialTab from "./equipos/solicitud/HistorialTab";
 import { recepcionarEquipos, validarEquipos } from "../../../api/logisticaEquiposService";
 
 /** Página 1 de logística de equipos: ingreso (pedido, recepción, series y validación). Equivale a FrmLogistic_v1. */
@@ -38,6 +39,7 @@ export const ETAPAS: EtapaTab[] = [
       />
     ),
   },
+  { key: "consulta", label: "Consulta", content: <HistorialTab soloConsulta stateKey="logistica-ingreso-consulta-v1" /> },
 ];
 
 export default function IngresoEquipoPage() {

@@ -413,6 +413,7 @@ public class LogisticaEquiposService : ILogisticaEquiposService
                     consulta.CorreSite,
                     Solicitante = NullIfWhiteSpace(consulta.Solicitante),
                     Usuario = NullIfWhiteSpace(consulta.Usuario),
+                    Serie = NullIfWhiteSpace(consulta.Serie),
                 },
                 CommandType.StoredProcedure,
                 cancellationToken,

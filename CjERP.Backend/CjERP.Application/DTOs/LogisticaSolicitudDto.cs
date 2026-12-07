@@ -111,6 +111,7 @@ public class LogisticaSolicitudHistorialConsultaDto
     public int? CorreSite { get; set; }
     public string? Solicitante { get; set; }
     public string? Usuario { get; set; }
+    public string? Serie { get; set; }
 }
 
 public class LogisticaSolicitudHistorialDto : LogisticaSolicitudPorAprobarDto

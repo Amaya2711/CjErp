@@ -2,6 +2,7 @@ import { useState } from "react";
 import EtapasPage, { type EtapaTab } from "./equipos/EtapasPage";
 import CampoTab from "./equipos/campo/CampoTab";
 import DashboardTab from "./equipos/dashboard/DashboardTab";
+import HistorialTab from "./equipos/solicitud/HistorialTab";
 import { ETAPAS as ETAPAS_SOLICITUD } from "./solicitudequipo";
 
 const enSolicitud = (...keys: string[]) => ETAPAS_SOLICITUD.filter((etapa) => keys.includes(etapa.key));
@@ -30,6 +31,8 @@ export default function GestionEquiposAllPage() {
     { key: "dashboard", label: "Dashboard", content: <DashboardTab onAbrirSolicitud={abrirSolicitudEnCampo} /> },
     // Observadas: líneas en estado 10, con los mismos filtros y columnas de x Campo (solo consulta).
     { key: "observadas", label: "Observadas", content: <CampoTab modo="observadas" /> },
+    // Consulta: búsqueda de cualquier solicitud (por número, serie, estado, etc.) y su detalle, solo lectura.
+    { key: "consulta", label: "Consulta", content: <HistorialTab soloConsulta stateKey="logistica-all-consulta-v1" /> },
   ];
 
   return (

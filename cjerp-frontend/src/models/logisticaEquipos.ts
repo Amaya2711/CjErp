@@ -299,6 +299,7 @@ export type SolicitudHistorialConsulta = {
   correSite?: number;
   solicitante?: string;
   usuario?: string;
+  serie?: string;
 };
 
 export type SolicitudHistorial = SolicitudPorAprobar & { nomEstado?: string | null };

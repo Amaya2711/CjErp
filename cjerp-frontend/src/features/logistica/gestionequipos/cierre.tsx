@@ -2,6 +2,7 @@ import { useState, type ComponentProps } from "react";
 import EtapasPage, { type EtapaTab } from "./equipos/EtapasPage";
 import CampoTab from "./equipos/campo/CampoTab";
 import DashboardCierreTab, { ESTADOS_ETAPA, type EtapaCierre } from "./equipos/dashboard/DashboardCierreTab";
+import HistorialTab from "./equipos/solicitud/HistorialTab";
 
 // Estados que seleccionan las solicitudes de cada pestaña. Igual que ESTADOS_ETAPA, salvo x Foliar: el sistema antiguo
 // usa (16, 22, 23, 25). El Dashboard sigue con ESTADOS_ETAPA, porque clasifica cada línea por su propio estado.
@@ -68,6 +69,7 @@ export default function CierreEquipoPage() {
     etapa("foliar", "x Foliar"),
     { key: "reporte", label: "Reporte", content: <CampoTab modo="reporte" /> },
     { key: "dashboard", label: "Dashboard", content: <DashboardCierreTab onAbrirSolicitud={abrirSolicitud} /> },
+    { key: "consulta", label: "Consulta", content: <HistorialTab soloConsulta stateKey="logistica-cierre-consulta-v1" /> },
   ];
 
   return (
