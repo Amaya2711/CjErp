@@ -114,9 +114,12 @@ export default function DescansoMedicoPage() {
   const accesoTotal = hasFullPageActionAccess(getAuthUser());
   const permitido = useCallback((clave: string) => accesoTotal || permitidos.has(clave), [accesoTotal, permitidos]);
 
-  // Sin perfil ADMIN/SISTEMAS solo se ven las pestañas Reporte y Mis pendientes.
+  // Sin perfil ADMIN/SISTEMAS solo se ven Reporte y Mis pendientes, más las pestañas con permiso explícito
+  // (fila activa en Seguridad / Permisos con ver y ejecutar, p. ej. tab.ingreso).
   const tabsVisibles = TABS.filter(
-    (item) => !bloqueado(item.permiso) && (accesoTotal || item.key === "reporte" || item.key === "pendientes"),
+    (item) =>
+      !bloqueado(item.permiso) &&
+      (accesoTotal || item.key === "reporte" || item.key === "pendientes" || permitidos.has(item.permiso)),
   );
   const [tab, setTab] = useState<DescansoTab>(() => (hasFullPageActionAccess(getAuthUser()) ? "ingreso" : "pendientes"));
   const tabActivo = tabsVisibles.some((item) => item.key === tab) ? tab : (tabsVisibles[0]?.key ?? "ingreso");

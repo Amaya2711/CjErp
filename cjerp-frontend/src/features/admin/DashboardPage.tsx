@@ -8,6 +8,7 @@ import type { MenuDto as MenuModelDto } from "../../models/seguridad/menu.types"
 import { getAuthUser } from "../../utils/authStorage";
 import { obtenerIndicadorPendientes, RUTA_ALERTAS } from "../inicio/alertasPendientes";
 import { obtenerFaltasMes } from "../../api/asistenciaService";
+import httpClient from "../../api/httpClient";
 import { useAlertasConteos, type AlertaKpiKey } from "../inicio/useAlertasConteos";
 
 const KPIS_ALERTAS: Array<{ key: AlertaKpiKey; label: string }> = [
@@ -194,6 +195,32 @@ function buildSidebarOrderMap(menu: MenuAccesoDto[]) {
   return orderMap;
 }
 
+
+function ClaveInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  const [ver, setVer] = useState(false);
+  return (
+    <div style={{ position: "relative", display: "flex" }}>
+      <input
+        {...props}
+        type={ver ? "text" : "password"}
+        style={{ ...styles.modalInput, width: "100%", paddingRight: 38, boxSizing: "border-box" }}
+      />
+      <button
+        type="button"
+        onClick={() => setVer((v) => !v)}
+        title={ver ? "Ocultar clave" : "Mostrar clave"}
+        aria-label={ver ? "Ocultar clave" : "Mostrar clave"}
+        style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", border: "none", background: "transparent", cursor: "pointer", padding: 4, display: "flex", color: "#475569" }}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+          <circle cx="12" cy="12" r="3" />
+          {ver && <line x1="3" y1="21" x2="21" y2="3" />}
+        </svg>
+      </button>
+    </div>
+  );
+}
 
 export default function DashboardPage() {
   const navigate = useNavigate();
@@ -421,6 +448,50 @@ export default function DashboardPage() {
       });
   }, [accesosDirectos, menuCompleto]);
 
+  const [claveOpen, setClaveOpen] = useState(false);
+  const [claveActual, setClaveActual] = useState("");
+  const [claveNueva, setClaveNueva] = useState("");
+  const [claveRepetir, setClaveRepetir] = useState("");
+  const [claveGuardando, setClaveGuardando] = useState(false);
+  const [claveMsg, setClaveMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+
+  const cerrarClave = () => {
+    setClaveOpen(false);
+    setClaveActual("");
+    setClaveNueva("");
+    setClaveRepetir("");
+    setClaveMsg(null);
+  };
+
+  const enviarCambioClave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!claveActual) return setClaveMsg({ ok: false, texto: "Ingrese la clave anterior." });
+    if (!claveNueva) return setClaveMsg({ ok: false, texto: "Ingrese la nueva clave." });
+    if (claveNueva !== claveRepetir) return setClaveMsg({ ok: false, texto: "La confirmación no coincide con la nueva clave." });
+    if (claveNueva === claveActual) return setClaveMsg({ ok: false, texto: "La nueva clave debe ser distinta a la anterior." });
+
+    setClaveGuardando(true);
+    setClaveMsg(null);
+    try {
+      // El usuario NO se envía: el servidor usa siempre el del token.
+      await httpClient.post("/auth/cambiar-clave", {
+        claveActual,
+        claveNueva,
+        confirmarClave: claveRepetir,
+      });
+      setClaveActual("");
+      setClaveNueva("");
+      setClaveRepetir("");
+      setClaveMsg({ ok: true, texto: "Clave actualizada correctamente." });
+    } catch (err: unknown) {
+      const texto = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+        ?? "No se pudo cambiar la clave.";
+      setClaveMsg({ ok: false, texto });
+    } finally {
+      setClaveGuardando(false);
+    }
+  };
+
   const quickLinks: QuickLink[] = [
     {
       id: 4,
@@ -600,7 +671,9 @@ export default function DashboardPage() {
                       type="button"
                       style={styles.quickButton}
                       onClick={() => {
-                        if (item.titulo === "Asistencia") {
+                        if (item.titulo === "Cambio de contraseña") {
+                          setClaveOpen(true);
+                        } else if (item.titulo === "Asistencia") {
                           navigate("/reportes/rptasistenciaempleado");
                         } else if (item.titulo === "Noticias") {
                           navigate("/inicio/noticias");
@@ -616,11 +689,59 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+      {claveOpen && (
+        <div style={styles.modalOverlay} role="dialog" aria-modal="true">
+          <form style={styles.modalBox} onSubmit={enviarCambioClave}>
+            <h3 style={{ margin: 0, fontSize: 18, color: "#17143A" }}>Cambio de contraseña</h3>
+            <div style={{ fontSize: 13, color: "#374151", background: "#F3F4F6", borderRadius: 8, padding: "8px 10px" }}>
+              Usuario: <strong>{usuario.usuarioLogin}</strong> · {usuario.nombreEmpleado}
+            </div>
+            <label style={styles.modalLabel}>
+              Clave anterior
+              <ClaveInput value={claveActual} autoComplete="current-password" onChange={(e) => setClaveActual(e.target.value)} autoFocus />
+            </label>
+            <label style={styles.modalLabel}>
+              Nueva clave (máx. 10 caracteres)
+              <ClaveInput value={claveNueva} maxLength={10} autoComplete="new-password" onChange={(e) => setClaveNueva(e.target.value)} />
+            </label>
+            <label style={styles.modalLabel}>
+              Repetir nueva clave
+              <ClaveInput value={claveRepetir} maxLength={10} autoComplete="new-password" onChange={(e) => setClaveRepetir(e.target.value)} />
+            </label>
+            {claveMsg && (
+              <div style={{ fontSize: 13, color: claveMsg.ok ? "#15803d" : "#b91c1c" }}>{claveMsg.texto}</div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" style={styles.modalCancel} onClick={cerrarClave} disabled={claveGuardando}>
+                {claveMsg?.ok ? "Cerrar" : "Cancelar"}
+              </button>
+              {!claveMsg?.ok && (
+                <button type="submit" style={styles.quickButton} disabled={claveGuardando}>
+                  {claveGuardando ? "Guardando..." : "Cambiar clave"}
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
 
 const styles: Record<string, React.CSSProperties> = {
+  modalOverlay: {
+    position: "fixed", inset: 0, background: "rgba(15,12,40,0.55)", zIndex: 2000,
+    display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+  },
+  modalBox: {
+    background: "#fff", borderRadius: 16, padding: 24, width: "100%", maxWidth: 400,
+    display: "flex", flexDirection: "column", gap: 14, boxShadow: "0 20px 50px rgba(0,0,0,0.3)",
+  },
+  modalLabel: { display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#374151", fontWeight: 600 },
+  modalInput: { padding: "9px 10px", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: 14 },
+  modalCancel: {
+    padding: "9px 16px", border: "1px solid #cbd5e1", borderRadius: 8, background: "#fff", cursor: "pointer",
+  },
   page: {
     display: "flex",
     flexDirection: "column",

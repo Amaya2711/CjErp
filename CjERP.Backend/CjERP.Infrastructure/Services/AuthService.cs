@@ -85,6 +85,26 @@ namespace CjERP.Infrastructure.Services
             return result;
         }
 
+        public async Task<bool> CambiarClaveAsync(string idUsuario, string claveActual, string claveNueva, CancellationToken cancellationToken = default)
+        {
+            await using var connection = _sqlCommandFactory.CreateConnection();
+
+            // Solo se modifica la fila del usuario autenticado y solo si la clave actual coincide (misma comparacion que el login).
+            var parameters = new DynamicParameters();
+            parameters.Add("@pIdUsuario", idUsuario.Trim(), DbType.String);
+            parameters.Add("@pClaveActual", claveActual, DbType.String);
+            parameters.Add("@pClaveNueva", claveNueva, DbType.String);
+
+            var resultado = await connection.ExecuteScalarAsync<int>(
+                _sqlCommandFactory.Create(
+                    "dbo.sp_Usuario_CambiarClave",
+                    parameters,
+                    CommandType.StoredProcedure,
+                    cancellationToken));
+
+            return resultado == 1;
+        }
+
         private static string NormalizarApp(string? app)
         {
             var codigo = string.IsNullOrWhiteSpace(app) ? AppWeb : app.Trim().ToUpperInvariant();
