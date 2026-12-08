@@ -26,7 +26,25 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: "corridas", label: "Lectura de correo" },
 ];
 
-const BANCOS = ["SCOTIABANK", "BCP"];
+const BANCOS = ["SCOTIABANK", "BCP", "BBVA", "INTERBANK"];
+
+const MEDIOS: Array<{ value: string; label: string }> = [
+  { value: "", label: "Todos" },
+  { value: "TRANSFERENCIA", label: "Transferencia" },
+  { value: "PAGO_SERVICIO", label: "Pago de servicio" },
+  { value: "TARJETA_CREDITO", label: "Tarjeta de crédito" },
+  { value: "TARJETA_DEBITO", label: "Tarjeta de débito" },
+  { value: "TARJETA", label: "Tarjeta (sin clasificar)" },
+];
+
+const AMBITOS: Array<{ value: string; label: string }> = [
+  { value: "", label: "Todos" },
+  { value: "EMPRESA", label: "Empresa" },
+  { value: "PERSONAL", label: "Personal" },
+];
+
+const etiquetaMedio = (valor?: string | null) => MEDIOS.find((m) => m.value === valor)?.label ?? valor ?? "";
+const etiquetaAmbito = (valor?: string | null) => AMBITOS.find((a) => a.value === valor)?.label ?? valor ?? "";
 
 const MONEDAS: Array<{ value: string; label: string }> = [
   { value: "", label: "Todas" },
@@ -153,6 +171,8 @@ function PagosTab() {
   const [desde, setDesde] = useState(daysAgo(30));
   const [hasta, setHasta] = useState(isoDate(new Date()));
   const [moneda, setMoneda] = useState("");
+  const [medio, setMedio] = useState("");
+  const [ambito, setAmbito] = useState("");
   const [rows, setRows] = useState<BancoPago[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -166,6 +186,8 @@ function PagosTab() {
         desde: desde || undefined,
         hasta: hasta || undefined,
         tipoMoneda: moneda ? Number(moneda) : undefined,
+        medioPago: medio || undefined,
+        ambito: ambito || undefined,
       });
       setRows(data);
       if (data.length === 0) setMessage("No hay pagos para los filtros seleccionados.");
@@ -174,7 +196,7 @@ function PagosTab() {
     } finally {
       setLoading(false);
     }
-  }, [banco, desde, hasta, moneda]);
+  }, [banco, desde, hasta, moneda, medio, ambito]);
 
   useEffect(() => {
     // Carga inicial (últimos 30 días); después se consulta con el botón Buscar.
@@ -201,6 +223,8 @@ function PagosTab() {
     () => [
       { dataField: "fechaPago", caption: "Fecha del pago", dataType: "datetime", width: 150, sortOrder: "desc" },
       { dataField: "banco", caption: "Banco", width: 110 },
+      { dataField: "ambito", caption: "Ámbito", width: 100, calculateCellValue: (row) => etiquetaAmbito(row.ambito) },
+      { dataField: "medioPago", caption: "Medio de pago", width: 150, calculateCellValue: (row) => etiquetaMedio(row.medioPago) },
       { dataField: "moneda", caption: "Moneda", width: 90, groupIndex: 0 },
       { dataField: "monto", caption: "Monto", dataType: "number", format: { type: "fixedPoint", precision: 2 }, alignment: "right", width: 110 },
       { dataField: "comision", caption: "Comisión", dataType: "number", format: { type: "fixedPoint", precision: 2 }, alignment: "right", width: 90 },
@@ -246,6 +270,22 @@ function PagosTab() {
           Moneda
           <select value={moneda} onChange={(e) => setMoneda(e.target.value)} style={styles.input}>
             {MONEDAS.map((m) => (
+              <option key={m.value} value={m.value}>{m.label}</option>
+            ))}
+          </select>
+        </label>
+        <label style={styles.label}>
+          Ámbito
+          <select value={ambito} onChange={(e) => setAmbito(e.target.value)} style={styles.input}>
+            {AMBITOS.map((a) => (
+              <option key={a.value} value={a.value}>{a.label}</option>
+            ))}
+          </select>
+        </label>
+        <label style={styles.label}>
+          Medio de pago
+          <select value={medio} onChange={(e) => setMedio(e.target.value)} style={styles.input}>
+            {MEDIOS.map((m) => (
               <option key={m.value} value={m.value}>{m.label}</option>
             ))}
           </select>

@@ -87,6 +87,10 @@ public sealed class BancoPagoParseadoDto
     public string? BeneficiarioTelefono { get; set; }
     public string? Canal { get; set; }
     public string? Concepto { get; set; }
+    /// <summary>TRANSFERENCIA | PAGO_SERVICIO | TARJETA_CREDITO | TARJETA_DEBITO | TARJETA (aun sin saber si es credito o debito).</summary>
+    public string? MedioPago { get; set; }
+    /// <summary>EMPRESA | PERSONAL: de quien es la cuenta o tarjeta con la que se pago.</summary>
+    public string? Ambito { get; set; }
 }
 
 public sealed class BancoPagoDto
@@ -112,6 +116,9 @@ public sealed class BancoPagoDto
     public string? BeneficiarioTelefono { get; set; }
     public string? Canal { get; set; }
     public string? Concepto { get; set; }
+    /// <summary>Del correo, salvo que <c>BancoCuentaConfig</c> tenga una regla para la cuenta/tarjeta de origen.</summary>
+    public string? MedioPago { get; set; }
+    public string? Ambito { get; set; }
 }
 
 public sealed class BancoPagoFiltroDto
@@ -120,6 +127,8 @@ public sealed class BancoPagoFiltroDto
     public DateTime? Desde { get; set; }
     public DateTime? Hasta { get; set; }
     public int? TipoMoneda { get; set; }
+    public string? MedioPago { get; set; }
+    public string? Ambito { get; set; }
 }
 
 public sealed class BancoCorreoLecturaDto

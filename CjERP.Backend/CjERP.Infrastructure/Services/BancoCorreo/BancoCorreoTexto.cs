@@ -70,6 +70,32 @@ public static class BancoCorreoTexto
             || Contiene(WebUtility.HtmlDecode(mensaje.Html ?? string.Empty), regla.Patron);
     }
 
+    public const string MedioTransferencia = "TRANSFERENCIA";
+    public const string MedioPagoServicio = "PAGO_SERVICIO";
+    public const string MedioTarjetaCredito = "TARJETA_CREDITO";
+    public const string MedioTarjetaDebito = "TARJETA_DEBITO";
+    public const string MedioTarjeta = "TARJETA";
+    public const string AmbitoEmpresa = "EMPRESA";
+    public const string AmbitoPersonal = "PERSONAL";
+
+    /// <summary>
+    /// Medio de pago cuando el correo habla de una tarjeta: credito o debito si el texto lo dice (cualquier banco) y, si no,
+    /// TARJETA. Para saber cual es cada tarjeta se usa <c>BancoCuentaConfig</c> (terminacion de la tarjeta).
+    /// </summary>
+    public static string MedioDeTarjeta(string? texto)
+    {
+        if (Contiene(texto, "tarjeta de credito") || Contiene(texto, "tarjeta credito") || Contiene(texto, "visa credito")) return MedioTarjetaCredito;
+        if (Contiene(texto, "tarjeta de debito") || Contiene(texto, "tarjeta debito") || Contiene(texto, "visa debito")) return MedioTarjetaDebito;
+        return MedioTarjeta;
+    }
+
+    /// <summary>EMPRESA si el titular parece una razon social (S.A.C., S.R.L., E.I.R.L., CORPORATION...); si no, PERSONAL.</summary>
+    public static string AmbitoPorTitular(string? titular) =>
+        !string.IsNullOrWhiteSpace(titular)
+        && Regex.IsMatch(titular, @"\b(S\.?\s?A\.?\s?C\.?|S\.?\s?A\.?|S\.?\s?R\.?\s?L\.?|E\.?\s?I\.?\s?R\.?\s?L\.?|CORP(?:ORATION|ORACION)?|EMPRESA|CONTRATISTAS|SERVICIOS)\b", RegexOptions.IgnoreCase)
+            ? AmbitoEmpresa
+            : AmbitoPersonal;
+
     public static string? Vacio(string? valor)
     {
         var s = valor?.Trim().Trim('*').Trim();
@@ -131,7 +157,7 @@ public static class BancoCorreoTexto
         if (string.IsNullOrWhiteSpace(texto)) return null;
 
         var m = Regex.Match(texto,
-            @"(?<d>\d{1,2})\s+de\s+(?<mes>[A-Za-zÁÉÍÓÚáéíóúñ]+)\s+(?:de\s+)?(?<y>\d{4})(?:\D+(?<h>\d{1,2}):(?<mi>\d{2})(?::(?<s>\d{2}))?\s*(?<ap>[ap]\.?\s?m\.?)?)?",
+            @"(?<d>\d{1,2})\s+(?:de\s+)?(?<mes>[A-Za-zÁÉÍÓÚáéíóúñ]+),?\s+(?:de\s+)?(?<y>\d{4})(?:\D+(?<h>\d{1,2}):(?<mi>\d{2})(?::(?<s>\d{2}))?\s*(?<ap>[ap]\.?\s?m\.?)?)?",
             RegexOptions.IgnoreCase);
         if (m.Success)
         {

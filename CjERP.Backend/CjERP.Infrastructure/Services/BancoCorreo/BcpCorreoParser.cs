@@ -55,14 +55,18 @@ public sealed class BcpCorreoParser : IBancoCorreoParser
             CuentaOrigenTipo = Campo(texto, EtDesde),
             BeneficiarioNombre = Campo(texto, EtEnviado),
             Canal = Campo(texto, EtCanal),
-            Concepto = CampoEntreAsteriscos(texto, EtMensaje)   // el último campo: sin asteriscos arrastraría el pie del correo
+            Concepto = CampoEntreAsteriscos(texto, EtMensaje),   // el último campo: sin asteriscos arrastraría el pie del correo
+            MedioPago = BancoCorreoTexto.MedioTransferencia,
+            Ambito = BancoCorreoTexto.AmbitoPersonal
         };
     }
 
     private static string? CampoEntreAsteriscos(string texto, string etiqueta)
     {
         var m = Regex.Match(texto, etiqueta + @"\s*\*+\s*([^*]*?)\s*\*", RegexOptions.IgnoreCase);
-        return m.Success ? BancoCorreoTexto.Vacio(m.Groups[1].Value) : null;
+        var valor = m.Success ? BancoCorreoTexto.Vacio(m.Groups[1].Value) : null;
+        // Mensaje vacio ("Mensaje ** Canal *...*"): lo capturado seria el nombre del campo siguiente, no un mensaje.
+        return string.Equals(valor, EtCanal, StringComparison.OrdinalIgnoreCase) ? null : valor;
     }
 
     private static string? Campo(string texto, string etiqueta)

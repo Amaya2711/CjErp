@@ -23,6 +23,10 @@ export type BancoPago = {
   beneficiarioTelefono?: string | null;
   canal?: string | null;
   concepto?: string | null;
+  /** TRANSFERENCIA | PAGO_SERVICIO | TARJETA_CREDITO | TARJETA_DEBITO | TARJETA (sin saber si es crédito o débito). */
+  medioPago?: string | null;
+  /** EMPRESA | PERSONAL. */
+  ambito?: string | null;
 };
 
 export type BancoPagoFiltro = {
@@ -30,6 +34,8 @@ export type BancoPagoFiltro = {
   desde?: string;
   hasta?: string;
   tipoMoneda?: number;
+  medioPago?: string;
+  ambito?: string;
 };
 
 export type BancoCorreoLectura = {

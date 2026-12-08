@@ -55,7 +55,10 @@ public sealed class BbvaCorreoParser : IBancoCorreoParser
             CuentaOrigenNumero = tarjeta is null ? null : $"*{tarjeta}",
             // El comercio queda como beneficiario: es a quien se pagó.
             BeneficiarioNombre = Captura(texto, @"Comercio\s*:\s*(.+?)\s+Monto\s*:"),
-            Canal = "Tarjeta de crédito/débito"
+            Canal = "Tarjeta de crédito/débito",
+            // El correo no dice si la tarjeta es de credito o debito: se completa con BancoCuentaConfig (terminacion de la tarjeta).
+            MedioPago = BancoCorreoTexto.MedioDeTarjeta(texto),
+            Ambito = BancoCorreoTexto.AmbitoPersonal
         };
     }
 
@@ -67,7 +70,11 @@ public sealed class BbvaCorreoParser : IBancoCorreoParser
 
         var (tipoMoneda, moneda) = BancoCorreoTexto.DetectarMoneda(textoMonto);
         var fechaCorreoLima = mensaje.Fecha.ToOffset(TimeSpan.FromHours(-5)).DateTime;
-        var fechaCuerpo = Captura(texto, @"Fecha(?:\s+y\s+hora)?(?:\s+de\s+(?:la\s+)?operaci[oó]n)?\s*:?\s*(\d{1,2}(?:\s+de\s+\w+\s+(?:de\s+)?\d{4}|[/-]\d{1,2}[/-]\d{4})(?:\D{1,6}\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?\s?m\.?)?)?)");
+        var fechaCuerpo = Captura(texto, @"Fecha(?:\s+y\s+hora)?(?:\s+de\s+(?:la\s+)?operaci[oó]n)?\s*:?\s*(\d{1,2}(?:\s+(?:de\s+)?[A-Za-zÁÉÍÓÚáéíóúñ]+,?\s+(?:de\s+)?\d{4}|[/-]\d{1,2}[/-]\d{4})(?:\D{1,6}\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?\s?m\.?)?)?)");
+
+        var titular = Captura(texto, @"Titular\s+de\s+la\s+cuenta\s*:?\s*(.+?)\s+Tipo\s+de\s+operaci");
+        var bancoDestino = Captura(texto, @"Banco\s+de\s+destino\s*:?\s*(.+?)\s+Nombre\s+del\s+beneficiario");
+        var cuentaDestino = Captura(texto, @"Cuenta\s+(?:de\s+)?(?:destino|abono)\s*:?\s*[•·]?\s*([0-9*\-]{3,30})\s+Banco");
 
         return new BancoPagoParseadoDto
         {
@@ -83,10 +90,16 @@ public sealed class BbvaCorreoParser : IBancoCorreoParser
             Comision = BancoCorreoTexto.ParsearMonto(Captura(texto, @"Comisi[oó]n\s*:?\s*" + Importe)),
             Itf = BancoCorreoTexto.ParsearMonto(Captura(texto, @"\bITF\s*:?\s*" + Importe)),
             TotalCargado = BancoCorreoTexto.ParsearMonto(Captura(texto, @"Importe\s+cargado\s*:?\s*" + Importe)),
+            CuentaOrigenTipo = Captura(texto, @"Cuenta\s+de\s+origen\s*:?\s*(.+?)\s+Cuenta\s+de\s+destino"),
             CuentaOrigenNumero = Captura(texto, @"Cuenta\s+(?:de\s+)?(?:origen|cargo)\s*:?\s*([0-9*\-\s]{6,30}\d)"),
-            DestinoCuenta = Captura(texto, @"Cuenta\s+(?:de\s+)?(?:destino|abono)\s*:?\s*([0-9*\-\s]{6,30}\d)"),
-            BeneficiarioNombre = Captura(texto, @"Beneficiario\s*:?\s*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ*.,\s]{3,80}?)(?=\s+(?:Cuenta|Importe|Fecha|N[uú]mero|Comisi[oó]n)|$)"),
-            Canal = "BBVA"
+            DestinoNombre = bancoDestino,
+            DestinoCuenta = BancoCorreoTexto.Vacio($"{bancoDestino} {cuentaDestino}")
+                ?? Captura(texto, @"Cuenta\s+(?:de\s+)?(?:destino|abono)\s*:?\s*([0-9*\-\s]{6,30}\d)"),
+            // El nombre termina donde empieza el aviso "Esta cuenta NO ES PROPIA / ES PROPIA".
+            BeneficiarioNombre = Captura(texto, @"Beneficiario\s*:?\s*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ*.,\s]{3,80}?)(?=\s+(?:Esta\s+cuenta|Cuenta|Importe|Fecha|N[uú]mero|Comisi[oó]n)|$)"),
+            Canal = "BBVA",
+            MedioPago = BancoCorreoTexto.MedioTransferencia,
+            Ambito = BancoCorreoTexto.AmbitoPorTitular(titular)
         };
     }
 

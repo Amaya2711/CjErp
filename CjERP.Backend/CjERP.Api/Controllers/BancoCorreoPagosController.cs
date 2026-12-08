@@ -129,11 +129,13 @@ public sealed class BancoCorreoPagosController : ControllerBase
         [FromQuery] DateTime? desde,
         [FromQuery] DateTime? hasta,
         [FromQuery] int? tipoMoneda,
+        [FromQuery] string? medioPago,
+        [FromQuery] string? ambito,
         CancellationToken cancellationToken)
     {
         var denegado = await DenegarAsync(cancellationToken);
         if (denegado is not null) return denegado;
-        var filtro = new BancoPagoFiltroDto { Banco = banco, Desde = desde, Hasta = hasta, TipoMoneda = tipoMoneda };
+        var filtro = new BancoPagoFiltroDto { Banco = banco, Desde = desde, Hasta = hasta, TipoMoneda = tipoMoneda, MedioPago = medioPago, Ambito = ambito };
         return Ok(new { success = true, data = await _repository.ListarPagosAsync(filtro, cancellationToken) });
     }
 

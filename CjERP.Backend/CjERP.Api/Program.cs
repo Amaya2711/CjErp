@@ -312,6 +312,7 @@ builder.Services.AddScoped<IBancoCorreoReader, CjERP.Infrastructure.Services.Ban
 builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.ScotiabankCorreoParser>();
 builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.BcpCorreoParser>();
 builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.BbvaCorreoParser>();
+builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.InterbankCorreoParser>();
 builder.Services.AddScoped<IBancoCorreoPagosService, BancoCorreoPagosService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IBancoPagosAccesoService, BancoPagosAccesoService>();

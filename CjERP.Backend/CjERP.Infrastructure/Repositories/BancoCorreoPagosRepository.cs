@@ -299,11 +299,11 @@ public sealed class BancoCorreoPagosRepository : IBancoCorreoPagosRepository
             INSERT INTO dbo.BancoPago
                 (IdLectura, Banco, FechaCorreo, FechaOperacion, NroOperacion, TipoOperacion, TipoMoneda, Moneda, Monto,
                  Comision, Itf, TotalCargado, CuentaOrigenTipo, CuentaOrigenNumero, DestinoNombre, DestinoCuenta,
-                 BeneficiarioNombre, BeneficiarioTelefono, Canal, Concepto)
+                 BeneficiarioNombre, BeneficiarioTelefono, Canal, Concepto, MedioPago, Ambito)
             VALUES
                 (@IdLectura, @Banco, @FechaCorreo, @FechaOperacion, @NroOperacion, @TipoOperacion, @TipoMoneda, @Moneda, @Monto,
                  @Comision, @Itf, @TotalCargado, @CuentaOrigenTipo, @CuentaOrigenNumero, @DestinoNombre, @DestinoCuenta,
-                 @BeneficiarioNombre, @BeneficiarioTelefono, @Canal, @Concepto);
+                 @BeneficiarioNombre, @BeneficiarioTelefono, @Canal, @Concepto, @MedioPago, @Ambito);
             """,
             new
             {
@@ -326,7 +326,9 @@ public sealed class BancoCorreoPagosRepository : IBancoCorreoPagosRepository
                 BeneficiarioNombre = Recortar(pago.BeneficiarioNombre, 300),
                 BeneficiarioTelefono = Recortar(pago.BeneficiarioTelefono, 50),
                 Canal = Recortar(pago.Canal, 100),
-                Concepto = Recortar(pago.Concepto, 500)
+                Concepto = Recortar(pago.Concepto, 500),
+                MedioPago = Recortar(pago.MedioPago, 20),
+                Ambito = Recortar(pago.Ambito, 10)
             },
             transaction,
             cancellationToken: cancellationToken));
@@ -340,22 +342,36 @@ public sealed class BancoCorreoPagosRepository : IBancoCorreoPagosRepository
         var rows = await connection.QueryAsync<BancoPagoDto>(new CommandDefinition(
             """
             SELECT TOP (5000)
-                Id, Banco, FechaPago, FechaCorreo, FechaOperacion, NroOperacion, TipoOperacion, TipoMoneda, Moneda, Monto,
-                Comision, Itf, TotalCargado, CuentaOrigenTipo, CuentaOrigenNumero, DestinoNombre, DestinoCuenta,
-                BeneficiarioNombre, BeneficiarioTelefono, Canal, Concepto
-            FROM dbo.BancoPago
-            WHERE (@Banco IS NULL OR Banco = @Banco)
-              AND (@Desde IS NULL OR FechaPago >= @Desde)
-              AND (@HastaExclusivo IS NULL OR FechaPago < @HastaExclusivo)
-              AND (@TipoMoneda IS NULL OR TipoMoneda = @TipoMoneda)
-            ORDER BY FechaPago DESC, Id DESC;
+                p.Id, p.Banco, p.FechaPago, p.FechaCorreo, p.FechaOperacion, p.NroOperacion, p.TipoOperacion, p.TipoMoneda, p.Moneda, p.Monto,
+                p.Comision, p.Itf, p.TotalCargado, p.CuentaOrigenTipo, p.CuentaOrigenNumero, p.DestinoNombre, p.DestinoCuenta,
+                p.BeneficiarioNombre, p.BeneficiarioTelefono, p.Canal, p.Concepto,
+                -- Si la cuenta/tarjeta de origen esta en BancoCuentaConfig manda esa regla (credito/debito, empresa/personal).
+                COALESCE(c.Medio, p.MedioPago) AS MedioPago,
+                COALESCE(c.Ambito, p.Ambito) AS Ambito
+            FROM dbo.BancoPago p
+            OUTER APPLY (
+                SELECT TOP (1) cc.Medio, cc.Ambito
+                FROM dbo.BancoCuentaConfig cc
+                WHERE cc.Activo = 1 AND cc.Banco = p.Banco
+                  AND RIGHT(p.CuentaOrigenNumero, LEN(cc.Referencia)) = cc.Referencia
+                ORDER BY LEN(cc.Referencia) DESC, cc.Id
+            ) c
+            WHERE (@Banco IS NULL OR p.Banco = @Banco)
+              AND (@Desde IS NULL OR p.FechaPago >= @Desde)
+              AND (@HastaExclusivo IS NULL OR p.FechaPago < @HastaExclusivo)
+              AND (@TipoMoneda IS NULL OR p.TipoMoneda = @TipoMoneda)
+              AND (@MedioPago IS NULL OR COALESCE(c.Medio, p.MedioPago) = @MedioPago)
+              AND (@Ambito IS NULL OR COALESCE(c.Ambito, p.Ambito) = @Ambito)
+            ORDER BY p.FechaPago DESC, p.Id DESC;
             """,
             new
             {
                 Banco = string.IsNullOrWhiteSpace(filtro.Banco) ? null : filtro.Banco.Trim().ToUpperInvariant(),
                 Desde = filtro.Desde?.Date,
                 HastaExclusivo = filtro.Hasta?.Date.AddDays(1),
-                filtro.TipoMoneda
+                filtro.TipoMoneda,
+                MedioPago = string.IsNullOrWhiteSpace(filtro.MedioPago) ? null : filtro.MedioPago.Trim().ToUpperInvariant(),
+                Ambito = string.IsNullOrWhiteSpace(filtro.Ambito) ? null : filtro.Ambito.Trim().ToUpperInvariant()
             },
             cancellationToken: cancellationToken));
         return rows.AsList();

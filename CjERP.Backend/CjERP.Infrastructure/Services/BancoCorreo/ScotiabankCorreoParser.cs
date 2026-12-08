@@ -30,7 +30,9 @@ public sealed class ScotiabankCorreoParser : IBancoCorreoParser
         var campos = ExtraerCampos(mensaje);
         var texto = BancoCorreoTexto.CuerpoComoTexto(mensaje);
 
-        var textoMonto = Valor(campos, "Monto enviado");
+        // Pago de servicio ("Esta es la constancia de tu pago de servicio"): Monto pagado, Pagado con, Empresa o institución...
+        var esServicio = BancoCorreoTexto.Contiene(texto, "constancia de tu pago de servicio");
+        var textoMonto = Valor(campos, "Monto enviado", "Monto pagado");
         var monto = BancoCorreoTexto.ParsearMonto(textoMonto);
         if (monto is null)
         {
@@ -43,7 +45,7 @@ public sealed class ScotiabankCorreoParser : IBancoCorreoParser
         }
 
         var (tipoMoneda, moneda) = BancoCorreoTexto.DetectarMoneda(textoMonto);
-        var origen = Lineas(campos, "Cuenta de origen");
+        var origen = Lineas(campos, "Cuenta de origen", "Pagado con");
         var destino = Lineas(campos, "Cuenta de destino");
         var enviadoA = Lineas(campos, "Enviado a");
         var comisionTexto = Valor(campos, "Comisión", "Comision");
@@ -54,8 +56,14 @@ public sealed class ScotiabankCorreoParser : IBancoCorreoParser
         var concepto = string.Join(" - ", new[]
             {
                 BancoCorreoTexto.Vacio(Valor(campos, "Descripción de la operación", "Descripcion de la operacion")),
-                BancoCorreoTexto.Vacio(Valor(campos, "Descripción", "Descripcion"))
+                BancoCorreoTexto.Vacio(Valor(campos, "Descripción", "Descripcion")),
+                esServicio ? BancoCorreoTexto.Vacio(Valor(campos, "Servicio")) : null,
+                esServicio ? BancoCorreoTexto.Vacio(Valor(campos, "N° Recibo", "Nº Recibo", "N Recibo")) is { } r ? $"Recibo {r}" : null : null
             }.Where(v => v is not null).Distinct(StringComparer.OrdinalIgnoreCase));
+        var pagadoCon = Valor(campos, "Pagado con") ?? Valor(campos, "Cuenta de origen");
+        var medio = esServicio
+            ? (BancoCorreoTexto.Contiene(pagadoCon, "tarjeta") ? BancoCorreoTexto.MedioDeTarjeta(pagadoCon) : BancoCorreoTexto.MedioPagoServicio)
+            : BancoCorreoTexto.Contiene(pagadoCon, "tarjeta") ? BancoCorreoTexto.MedioDeTarjeta(pagadoCon) : BancoCorreoTexto.MedioTransferencia;
 
         // El número de operación no es una fila etiquetada: está en el encabezado de la constancia ("Número de operación 784.465.550.3985").
         var nroOperacion = Regex.Match(texto, @"N[uú]mero\s+de\s+operaci[oó]n\s*:?\s*([0-9][0-9.\-]*[0-9])", RegexOptions.IgnoreCase);
@@ -67,7 +75,7 @@ public sealed class ScotiabankCorreoParser : IBancoCorreoParser
             FechaOperacion = EtiquetasFecha.Select(e => BancoCorreoTexto.ParsearFecha(Valor(campos, e))).FirstOrDefault(f => f is not null)
                 ?? BancoCorreoTexto.ParsearFechaCorta(texto, fechaCorreoLima),
             NroOperacion = nroOperacion.Success ? nroOperacion.Groups[1].Value : null,
-            TipoOperacion = TipoDesdeAsunto(mensaje.Asunto),
+            TipoOperacion = esServicio ? "Pago de servicio" : TipoDesdeAsunto(mensaje.Asunto),
             TipoMoneda = tipoMoneda,
             Moneda = moneda,
             Monto = monto.Value,
@@ -78,10 +86,13 @@ public sealed class ScotiabankCorreoParser : IBancoCorreoParser
             CuentaOrigenNumero = origen.ElementAtOrDefault(1),
             DestinoNombre = destino.ElementAtOrDefault(0),
             DestinoCuenta = destino.Count > 1 ? string.Join(" ", destino.Skip(1)) : null,
-            BeneficiarioNombre = enviadoA.ElementAtOrDefault(0),
+            BeneficiarioNombre = enviadoA.ElementAtOrDefault(0)
+                ?? (esServicio ? BancoCorreoTexto.Vacio(Valor(campos, "Empresa o institución", "Empresa o institucion")) : null),
             BeneficiarioTelefono = enviadoA.ElementAtOrDefault(1),
             Canal = BancoCorreoTexto.Vacio(Valor(campos, "Destino")),
-            Concepto = BancoCorreoTexto.Vacio(concepto)
+            Concepto = BancoCorreoTexto.Vacio(concepto),
+            MedioPago = medio,
+            Ambito = BancoCorreoTexto.AmbitoPersonal
         };
     }
 
