@@ -54,7 +54,20 @@ type FilaMes = {
 };
 
 // Gasto agrupado (periodo, cliente, moneda): montos en la moneda real del recibo. Es lo que se guarda en caché.
-type GastoBase = { periodo: string; monto: number; totalPagar: number; moneda: Moneda; idCliente: number; cliente: string; n: number };
+type GastoBase = {
+  periodo: string; monto: number; totalPagar: number; moneda: Moneda; idCliente: number; cliente: string; n: number;
+  // Niveles de detalle del recorrido en Costos: cliente > proyecto > site > tipo de trabajo > tarea > solicitante > responsable.
+  proyecto: string; site: string; tipoTrabajo: string; tarea: string; solicitante: string; responsable: string;
+};
+type NivelDetalle = "proyecto" | "site" | "tipoTrabajo" | "tarea" | "solicitante" | "responsable";
+const NIVELES_DETALLE: { campo: NivelDetalle; etiqueta: string }[] = [
+  { campo: "proyecto", etiqueta: "Proyecto" },
+  { campo: "site", etiqueta: "Site" },
+  { campo: "tipoTrabajo", etiqueta: "Tipo de trabajo" },
+  { campo: "tarea", etiqueta: "Tarea" },
+  { campo: "solicitante", etiqueta: "Solicitante" },
+  { campo: "responsable", etiqueta: "Responsable" },
+];
 // Con el equivalente en soles según los tipos de cambio de la pantalla (se recalcula al cambiarlos, sin volver a consultar).
 type GastoNormalizado = GastoBase & { montoPen: number; totalPagarPen: number };
 
@@ -103,7 +116,7 @@ let cacheClientes: VentasSunatClienteDto[] | null = null;
 type GastosCargados = { t: number; gastos: GastoBase[]; truncado: boolean; sinFecha: number };
 const cacheGastos = new Map<number, GastosCargados>();
 const GASTOS_CONCURRENCIA = 4; // meses consultados a la vez (el servidor limita a 120 peticiones por minuto)
-const PREFIJO_CACHE_GASTOS = "ventasgastos_gastos_v1_";
+const PREFIJO_CACHE_GASTOS = "ventasgastos_gastos_v2_";
 // Años cerrados casi no cambian: duran más en caché; el año en curso se refresca antes.
 const ttlGastos = (anio: number) => (anio < new Date().getFullYear() ? 6 * 60 * 60 * 1000 : 15 * 60 * 1000);
 
@@ -242,6 +255,12 @@ function normalizarGasto(row: RawRow): GastoBase | null {
     idCliente: numero(row.IdCliente ?? row.idCliente),
     cliente: pick(row, ["Cliente", "cliente", "NombreCliente", "nombreCliente", "clienteNombre"]) || "Sin cliente",
     n: 1,
+    proyecto: pick(row, ["Proyecto", "proyecto", "NombreProyecto", "nombreProyecto"]) || "Sin proyecto",
+    site: pick(row, ["Site", "site", "NombreSite", "nombreSite", "siteNombre"]) || "Sin site",
+    tipoTrabajo: pick(row, ["TipoTrabajo", "tipoTrabajo", "Tipo_Trabajo", "TipoTrabajoPlanilla", "TipoTrabajoOC"]) || "Sin tipo de trabajo",
+    tarea: pick(row, ["Tarea", "tarea", "NombreTarea", "nombreTarea", "TareaOC"]) || "Sin tarea",
+    solicitante: pick(row, ["Solicitante", "solicitante", "NombreSolicitante", "SolicitantePlanilla", "SolicitanteOC", "NombreSolicitante"]) || "Sin solicitante",
+    responsable: pick(row, ["Responsable", "responsable", "NombreResponsable", "ResponsablePlanilla", "Gestor", "NombreGestor"]) || "Sin responsable",
   };
 }
 
@@ -249,7 +268,7 @@ function normalizarGasto(row: RawRow): GastoBase | null {
 function agruparGastos(lista: GastoBase[]): GastoBase[] {
   const mapa = new Map<string, GastoBase>();
   for (const g of lista) {
-    const clave = `${g.periodo}|${g.idCliente}|${g.cliente}|${g.moneda}`;
+    const clave = `${g.periodo}|${g.idCliente}|${g.cliente}|${g.moneda}|${g.proyecto}|${g.site}|${g.tipoTrabajo}|${g.tarea}|${g.solicitante}|${g.responsable}`;
     const actual = mapa.get(clave);
     if (actual) {
       actual.monto += g.monto;
@@ -430,7 +449,13 @@ export default function VentasGastosPage() {
   const [clientesDesmarcados, setClientesDesmarcados] = useState<string[]>([]);
   const [excluirClientes, setExcluirClientes] = useState(true);
   const [sinFinanciero, setSinFinanciero] = useState(true);
-  const [clienteCostoSel, setClienteCostoSel] = useState<string | null>(null); // clave del cliente elegido en el gráfico de costos
+  const [clienteCostoSel, setClienteCostoSelRaw] = useState<string | null>(null); // clave del cliente elegido en el gráfico de costos
+  // Recorrido tras el cliente: un valor por nivel (proyecto, site, tipo de trabajo, tarea, solicitante, responsable).
+  const [rutaDetalle, setRutaDetalle] = useState<string[]>([]);
+  const setClienteCostoSel = useCallback((clave: string | null) => {
+    setClienteCostoSelRaw(clave);
+    setRutaDetalle([]);
+  }, []);
   const [clientes, setClientes] = useState<VentasSunatClienteDto[]>(cacheClientes ?? []);
   const [cargandoClientes, setCargandoClientes] = useState(false);
 
@@ -815,9 +840,33 @@ export default function VentasGastosPage() {
     },
     [],
   );
-  const gastosParaMoneda = useMemo(
-    () => (clienteCostoSel ? gastosCosto.filter((g) => claveGasto(g) === clienteCostoSel) : gastosCosto),
-    [gastosCosto, clienteCostoSel, claveGasto],
+  // Gastos del cliente elegido y, además, de cada nivel ya recorrido (proyecto, site, ...).
+  const gastosParaMoneda = useMemo(() => {
+    if (!clienteCostoSel) return gastosCosto;
+    return gastosCosto.filter((g) => claveGasto(g) === clienteCostoSel && rutaDetalle.every((v, i) => g[NIVELES_DETALLE[i].campo] === v));
+  }, [gastosCosto, clienteCostoSel, claveGasto, rutaDetalle]);
+
+  // Nivel que se muestra ahora en la grilla: el siguiente al último elegido (null cuando ya se llegó al responsable).
+  const nivelActual = clienteCostoSel && rutaDetalle.length < NIVELES_DETALLE.length ? NIVELES_DETALLE[rutaDetalle.length] : null;
+  const filasDetalle = useMemo<FilaCosto[]>(() => {
+    if (!nivelActual) return [];
+    const mapa = new Map<string, FilaCosto>();
+    for (const g of gastosParaMoneda) {
+      if (!g.periodo.startsWith(String(anio))) continue;
+      const nombre = g[nivelActual.campo];
+      const fila = mapa.get(nombre) ?? { clave: nombre, nroDocumento: "", nombreCliente: nombre, cantidad: 0, PEN: 0, USD: 0, EUR: 0, DOP: 0, COP: 0, costo: 0, participacion: 0, conVenta: false };
+      fila.cantidad += g.n;
+      fila[g.moneda] += g.monto;
+      fila.costo += g.montoPen;
+      mapa.set(nombre, fila);
+    }
+    const lista = Array.from(mapa.values());
+    const total = lista.reduce((s, f) => s + f.costo, 0);
+    return lista.map((f) => ({ ...f, participacion: total > 0 ? (f.costo / total) * 100 : 0 })).sort((a, b) => b.costo - a.costo);
+  }, [gastosParaMoneda, nivelActual, anio]);
+  const columnasDetalle = useMemo<GridColumn<FilaCosto>[]>(
+    () => columnasCostos.map((c) => (c.dataField === "nroDocumento" ? null : c.dataField === "nombreCliente" ? { ...c, caption: (nivelActual?.etiqueta ?? "").toUpperCase() } : c)).filter((c): c is GridColumn<FilaCosto> => c !== null),
+    [nivelActual],
   );
 
   // Costos = gastos pagados (soles) agrupados por cliente: NroDocumento (RUC/DNI) y NombreCliente de dbo.Cliente.
@@ -1434,23 +1483,54 @@ export default function VentasGastosPage() {
               <span style={styles.chip}>
                 Cliente: {filasCostos.find((f) => f.clave === clienteCostoSel)?.nombreCliente ?? clienteCostoSel}
               </span>
+              {rutaDetalle.map((v, i) => (
+                <span key={`${i}-${v}`} style={styles.chip}>
+                  {NIVELES_DETALLE[i].etiqueta}: {v}
+                </span>
+              ))}
+              <button
+                type="button"
+                style={{ ...styles.chip, cursor: "pointer", background: "#fff" }}
+                onClick={() => (rutaDetalle.length ? setRutaDetalle((r) => r.slice(0, -1)) : setClienteCostoSel(null))}
+              >
+                Atrás
+              </button>
               <button type="button" style={{ ...styles.chip, cursor: "pointer", background: "#fff" }} onClick={() => setClienteCostoSel(null)}>
                 Quitar filtro
               </button>
             </div>
           ) : null}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(480px, 1fr))", gap: 16, alignItems: "start" }}>
-            <CostosPorClienteChart anio={anio} filas={filasCostos} seleccionado={clienteCostoSel} onSeleccionar={setClienteCostoSel} />
+            <CostosPorClienteChart
+              anio={anio}
+              filas={nivelActual ? filasDetalle.map((f) => ({ clave: f.clave, nroDocumento: "", nombreCliente: f.nombreCliente, costo: f.costo, conVenta: true })) : filasCostos}
+              seleccionado={clienteCostoSel}
+              nivel={nivelActual?.etiqueta}
+              onSeleccionar={(clave) => {
+                if (!nivelActual) setClienteCostoSelRaw(clave);
+                else if (clave && rutaDetalle.length < NIVELES_DETALLE.length - 1) setRutaDetalle((r) => [...r, clave]);
+              }}
+            />
             <CostosPorMoneda anio={anio} gastos={gastosParaMoneda} />
           </div>
           <div style={styles.tarjeta}>
-            <h3 style={styles.titulo}>Costos por cliente {anio}</h3>
+            <h3 style={styles.titulo}>{nivelActual ? `Costos por ${nivelActual.etiqueta.toLowerCase()} ${anio}` : `Costos por cliente ${anio}`}</h3>
             <div style={{ fontSize: 12, color: "#64748B", marginBottom: 8 }}>
-              Gastos pagados (estado 4, {incluirIgv ? "total a pagar, con IGV" : "subtotal, sin IGV"}) por fecha de depósito, agrupados por cliente. Una columna por moneda con el monto real del recibo (sin convertir) y un total en soles con los tipos de cambio de la cabecera. No dependen del filtro de empresa.
+              Gastos pagados (estado 4, {incluirIgv ? "total a pagar, con IGV" : "subtotal, sin IGV"}) por fecha de depósito, agrupados por {nivelActual ? nivelActual.etiqueta.toLowerCase() : "cliente"}. Una columna por moneda con el monto real del recibo (sin convertir) y un total en soles con los tipos de cambio de la cabecera. No dependen del filtro de empresa.
+              {nivelActual
+                ? rutaDetalle.length < NIVELES_DETALLE.length - 1
+                  ? " Haga clic en una fila para ver el siguiente nivel."
+                  : " Último nivel del recorrido."
+                : " Haga clic en un cliente para ver sus proyectos y seguir bajando: site, tipo de trabajo, tarea, solicitante y responsable."}
             </div>
             <DataGridPro<FilaCosto>
-              dataSource={filasCostos}
-              columns={columnasCostos}
+              key={nivelActual?.campo ?? "cliente"}
+              dataSource={nivelActual ? filasDetalle : filasCostos}
+              columns={nivelActual ? columnasDetalle : columnasCostos}
+              onRowClick={(fila) => {
+                if (!nivelActual) setClienteCostoSelRaw(fila.clave);
+                else if (rutaDetalle.length < NIVELES_DETALLE.length - 1) setRutaDetalle((r) => [...r, fila.clave]);
+              }}
               keyExpr="clave"
               height="65vh"
               loading={cargando || cargandoClientes}

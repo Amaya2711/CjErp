@@ -10,6 +10,8 @@ type Props = {
   /** Cliente seleccionado (clave); al hacer clic en una barra se alterna. */
   seleccionado?: string | null;
   onSeleccionar?: (clave: string | null) => void;
+  /** Nivel del recorrido (proyecto, site, ...): las barras son de ese nivel, un solo color y el clic baja al siguiente. */
+  nivel?: string;
 };
 
 type Barra = { clave: string; etiqueta: string; nroDocumento: string; costo: number; conVenta: boolean | null };
@@ -21,9 +23,9 @@ const COLOR_OTROS = "#C4C4B8";
 const fmt = (v: number) => v.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const abreviado = (v: number) => (Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(2)} MM` : Math.abs(v) >= 1_000 ? `${(v / 1_000).toFixed(1)}k` : fmt(v));
 
-type TooltipProps = { active?: boolean; payload?: { payload: Barra }[] };
+type TooltipProps = { active?: boolean; payload?: { payload: Barra }[]; nivel?: string };
 
-function TooltipCosto({ active, payload }: TooltipProps) {
+function TooltipCosto({ active, payload, nivel }: TooltipProps) {
   const d = active ? payload?.[0]?.payload : undefined;
   if (!d) return null;
   return (
@@ -31,7 +33,7 @@ function TooltipCosto({ active, payload }: TooltipProps) {
       <div style={{ fontWeight: 700 }}>{d.etiqueta}</div>
       {d.nroDocumento ? <div>RUC/DNI: {d.nroDocumento}</div> : null}
       <div>Gasto: S/ {fmt(d.costo)}</div>
-      {d.conVenta === null ? null : <div>{d.conVenta ? "Cliente con venta" : "Sin venta asignada"}</div>}
+      {d.conVenta === null || nivel ? null : <div>{d.conVenta ? "Cliente con venta" : "Sin venta asignada"}</div>}
     </div>
   );
 }
@@ -57,19 +59,23 @@ function etiquetaEnBarra(props: unknown, texto: (v: number) => string) {
   );
 }
 
-export default function CostosPorClienteChart({ anio, filas, seleccionado, onSeleccionar }: Props) {
+export default function CostosPorClienteChart({ anio, filas, seleccionado, onSeleccionar, nivel }: Props) {
   const barras = useMemo<Barra[]>(() => construirCostosCliente(filas), [filas]);
 
   if (barras.length === 0) return null;
 
   return (
     <div style={{ border: "1px solid #D8E5F2", borderRadius: 14, padding: 14, background: "#fff" }}>
-      <h3 style={{ fontSize: 14, fontWeight: 800, color: "#0F172A", margin: "0 0 4px" }}>Gasto por RUC / cliente</h3>
-      <div style={{ fontSize: 12, color: "#64748B", marginBottom: 8 }}>Gastos pagados {anio} en soles convertidos. El color indica si el cliente tiene venta asociada.</div>
-      <div style={{ fontSize: 12, color: "#475569", marginBottom: 8 }}>
-        {leyenda(COLOR_CON_VENTA, "Cliente con venta")}
-        {leyenda(COLOR_SIN_VENTA, "Sin venta asignada")}
+      <h3 style={{ fontSize: 14, fontWeight: 800, color: "#0F172A", margin: "0 0 4px" }}>{nivel ? `Gasto por ${nivel.toLowerCase()}` : "Gasto por RUC / cliente"}</h3>
+      <div style={{ fontSize: 12, color: "#64748B", marginBottom: 8 }}>
+        {nivel ? `Gastos pagados ${anio} en soles convertidos. Haga clic en una barra para ver el siguiente nivel.` : `Gastos pagados ${anio} en soles convertidos. El color indica si el cliente tiene venta asociada.`}
       </div>
+      {nivel ? null : (
+        <div style={{ fontSize: 12, color: "#475569", marginBottom: 8 }}>
+          {leyenda(COLOR_CON_VENTA, "Cliente con venta")}
+          {leyenda(COLOR_SIN_VENTA, "Sin venta asignada")}
+        </div>
+      )}
       <div style={{ width: "100%", height: 40 + barras.length * 24 }}>
         <ResponsiveContainer>
           <BarChart data={barras} layout="vertical" margin={{ top: 0, right: 80, left: 8, bottom: 0 }} barCategoryGap={4}>
@@ -84,7 +90,7 @@ export default function CostosPorClienteChart({ anio, filas, seleccionado, onSel
               tick={{ fontSize: 12, fill: "#64748B" }}
               tickFormatter={(v: string) => (v.length > 28 ? `${v.slice(0, 27)}…` : v)}
             />
-            <Tooltip content={<TooltipCosto />} cursor={{ fill: "rgba(148,163,184,.12)" }} />
+            <Tooltip content={<TooltipCosto nivel={nivel} />} cursor={{ fill: "rgba(148,163,184,.12)" }} />
             <Bar
               dataKey="costo"
               radius={[0, 5, 5, 0]}
@@ -93,14 +99,14 @@ export default function CostosPorClienteChart({ anio, filas, seleccionado, onSel
                 const clave = (d as { payload?: Barra }).payload?.clave;
                 // "Otros (n)" agrupa varios clientes: no es seleccionable.
                 if (!clave || !onSeleccionar) return;
-                onSeleccionar(clave === seleccionado ? null : clave);
+                onSeleccionar(!nivel && clave === seleccionado ? null : clave);
               }}
             >
               {barras.map((b) => (
                 <Cell
                   key={`${b.nroDocumento}|${b.etiqueta}`}
-                  fill={b.conVenta === null ? COLOR_OTROS : b.conVenta ? COLOR_CON_VENTA : COLOR_SIN_VENTA}
-                  fillOpacity={seleccionado && seleccionado !== b.clave ? 0.35 : 1}
+                  fill={b.conVenta === null ? COLOR_OTROS : nivel || b.conVenta ? COLOR_CON_VENTA : COLOR_SIN_VENTA}
+                  fillOpacity={!nivel && seleccionado && seleccionado !== b.clave ? 0.35 : 1}
                 />
               ))}
               <LabelList dataKey="costo" content={(p) => etiquetaEnBarra(p, (v) => `S/ ${abreviado(v)}`)} />
