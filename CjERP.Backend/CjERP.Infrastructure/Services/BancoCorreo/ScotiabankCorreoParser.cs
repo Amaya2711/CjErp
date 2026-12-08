@@ -28,23 +28,46 @@ public sealed class ScotiabankCorreoParser : IBancoCorreoParser
     public BancoPagoParseadoDto? Parsear(BancoCorreoMensaje mensaje)
     {
         var campos = ExtraerCampos(mensaje);
-        if (campos.Count == 0) return null;
+        var texto = BancoCorreoTexto.CuerpoComoTexto(mensaje);
 
         var textoMonto = Valor(campos, "Monto enviado");
         var monto = BancoCorreoTexto.ParsearMonto(textoMonto);
-        if (monto is null) return null;
+        if (monto is null)
+        {
+            // Constancia de lote ("Transferencia a otro Banco - Inmedi"): "... por un importe de S/ 1,234.00".
+            var lote = Regex.Match(texto, @"por\s+un\s+importe\s+de\s*((?:S/|US\$|\$)?\s*\d[\d.,]*)", RegexOptions.IgnoreCase);
+            if (!lote.Success) return null;
+            textoMonto = lote.Groups[1].Value;
+            monto = BancoCorreoTexto.ParsearMonto(textoMonto);
+            if (monto is null) return null;
+        }
 
         var (tipoMoneda, moneda) = BancoCorreoTexto.DetectarMoneda(textoMonto);
         var origen = Lineas(campos, "Cuenta de origen");
         var destino = Lineas(campos, "Cuenta de destino");
         var enviadoA = Lineas(campos, "Enviado a");
         var comisionTexto = Valor(campos, "Comisión", "Comision");
+        var fechaCorreoLima = mensaje.Fecha.ToOffset(TimeSpan.FromHours(-5)).DateTime;
+
+        // "Descripción de la operación" es el texto libre que escribe quien paga ("Cj buenaventura"); en Yape viene además
+        // "Descripción". El tipo de operación sale del asunto ("Transferencia a otro banco", "Transferencia Plin"...).
+        var concepto = string.Join(" - ", new[]
+            {
+                BancoCorreoTexto.Vacio(Valor(campos, "Descripción de la operación", "Descripcion de la operacion")),
+                BancoCorreoTexto.Vacio(Valor(campos, "Descripción", "Descripcion"))
+            }.Where(v => v is not null).Distinct(StringComparer.OrdinalIgnoreCase));
+
+        // El número de operación no es una fila etiquetada: está en el encabezado de la constancia ("Número de operación 784.465.550.3985").
+        var nroOperacion = Regex.Match(texto, @"N[uú]mero\s+de\s+operaci[oó]n\s*:?\s*([0-9][0-9.\-]*[0-9])", RegexOptions.IgnoreCase);
 
         return new BancoPagoParseadoDto
         {
             Banco = NombreBanco,
-            FechaOperacion = EtiquetasFecha.Select(e => BancoCorreoTexto.ParsearFecha(Valor(campos, e))).FirstOrDefault(f => f is not null),
-            TipoOperacion = BancoCorreoTexto.Vacio(Valor(campos, "Descripción de la operación", "Descripcion de la operacion")),
+            // Fecha del recibo: etiqueta "Fecha..." si existe y, si no, la del encabezado de la constancia ("07 dic., 09:33 am", sin año).
+            FechaOperacion = EtiquetasFecha.Select(e => BancoCorreoTexto.ParsearFecha(Valor(campos, e))).FirstOrDefault(f => f is not null)
+                ?? BancoCorreoTexto.ParsearFechaCorta(texto, fechaCorreoLima),
+            NroOperacion = nroOperacion.Success ? nroOperacion.Groups[1].Value : null,
+            TipoOperacion = TipoDesdeAsunto(mensaje.Asunto),
             TipoMoneda = tipoMoneda,
             Moneda = moneda,
             Monto = monto.Value,
@@ -58,8 +81,14 @@ public sealed class ScotiabankCorreoParser : IBancoCorreoParser
             BeneficiarioNombre = enviadoA.ElementAtOrDefault(0),
             BeneficiarioTelefono = enviadoA.ElementAtOrDefault(1),
             Canal = BancoCorreoTexto.Vacio(Valor(campos, "Destino")),
-            Concepto = BancoCorreoTexto.Vacio(Valor(campos, "Descripción", "Descripcion"))
+            Concepto = BancoCorreoTexto.Vacio(concepto)
         };
+    }
+
+    private static string? TipoDesdeAsunto(string? asunto)
+    {
+        var m = Regex.Match(asunto ?? string.Empty, @"Constancia\s+de\s+operaci[oó]n\s*-\s*(.+)$", RegexOptions.IgnoreCase);
+        return m.Success ? BancoCorreoTexto.Vacio(m.Groups[1].Value) : null;
     }
 
     private static Dictionary<string, string> ExtraerCampos(BancoCorreoMensaje mensaje)

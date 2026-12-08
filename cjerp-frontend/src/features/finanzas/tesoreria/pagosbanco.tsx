@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import AppPage from "../../../components/base/AppPage";
 import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 import {
+  ACCESO_BANCO_BLOQUEADO_EVENT,
   bancoPagosService,
   type BancoCorreoLectura,
   type BancoCorreoPagosConfig,
@@ -49,6 +50,26 @@ function daysAgo(days: number): string {
 
 export default function PagosBancoPage() {
   const [tab, setTab] = useState<TabKey>("pagos");
+  const [desbloqueado, setDesbloqueado] = useState(false);
+
+  useEffect(() => {
+    // Si el servidor deja de aceptar el token (venció o se reinició) se vuelve a pedir la clave.
+    const bloquear = () => setDesbloqueado(false);
+    window.addEventListener(ACCESO_BANCO_BLOQUEADO_EVENT, bloquear);
+    return () => {
+      window.removeEventListener(ACCESO_BANCO_BLOQUEADO_EVENT, bloquear);
+      // Al salir de la pantalla se descarta el acceso: la próxima vez se pide la clave de nuevo.
+      bancoPagosService.cerrarAcceso();
+    };
+  }, []);
+
+  if (!desbloqueado) {
+    return (
+      <AppPage title="Pagos bancarios (correo)">
+        <ClaveGate onDesbloqueado={() => setDesbloqueado(true)} />
+      </AppPage>
+    );
+  }
 
   return (
     <AppPage title="Pagos bancarios (correo)">
@@ -70,6 +91,58 @@ export default function PagosBancoPage() {
       {tab === "no-reconocidos" ? <NoReconocidosTab /> : null}
       {tab === "corridas" ? <CorridasTab /> : null}
     </AppPage>
+  );
+}
+
+// ---------------------------------------------------------------- Clave de acceso
+
+/** Pide la clave (Constante clave_banco). Se valida en el servidor; aquí nunca se conoce ni se guarda. */
+function ClaveGate({ onDesbloqueado }: { onDesbloqueado: () => void }) {
+  const [clave, setClave] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const ingresar = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!clave) {
+      setMessage("Ingrese la clave.");
+      return;
+    }
+
+    setBusy(true);
+    setMessage("");
+    try {
+      await bancoPagosService.validarClave(clave);
+      setClave("");
+      onDesbloqueado();
+    } catch (error) {
+      setClave("");
+      setMessage(getHttpErrorMessage(error, "No se pudo validar la clave."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(event) => void ingresar(event)} style={styles.gate} autoComplete="off">
+      <h2 style={styles.heading}>Acceso restringido</h2>
+      <p style={styles.hint}>Ingrese la clave para ver los pagos bancarios.</p>
+      <label style={styles.label}>
+        Clave
+        <input
+          type="password"
+          value={clave}
+          onChange={(e) => setClave(e.target.value)}
+          autoFocus
+          autoComplete="new-password"
+          style={styles.input}
+        />
+      </label>
+      {message && <p role="alert" style={styles.error}>{message}</p>}
+      <button type="submit" disabled={busy} style={{ ...styles.button, marginTop: 12 }}>
+        {busy ? "Validando..." : "Ingresar"}
+      </button>
+    </form>
   );
 }
 
@@ -131,8 +204,9 @@ function PagosTab() {
       { dataField: "moneda", caption: "Moneda", width: 90, groupIndex: 0 },
       { dataField: "monto", caption: "Monto", dataType: "number", format: { type: "fixedPoint", precision: 2 }, alignment: "right", width: 110 },
       { dataField: "comision", caption: "Comisión", dataType: "number", format: { type: "fixedPoint", precision: 2 }, alignment: "right", width: 90 },
+      { dataField: "itf", caption: "ITF", dataType: "number", format: { type: "fixedPoint", precision: 2 }, alignment: "right", width: 80, visible: false },
       { dataField: "totalCargado", caption: "Total cargado", dataType: "number", format: { type: "fixedPoint", precision: 2 }, alignment: "right", width: 120 },
-      { dataField: "beneficiarioNombre", caption: "Enviado a", minWidth: 180 },
+      { dataField: "beneficiarioNombre", caption: "Enviado a / comercio", minWidth: 180 },
       { dataField: "concepto", caption: "Concepto / mensaje", minWidth: 160 },
       { dataField: "tipoOperacion", caption: "Operación", minWidth: 160 },
       { dataField: "canal", caption: "Canal", width: 130 },
@@ -306,8 +380,11 @@ function CorridasTab() {
   const [time, setTime] = useState("06:00");
   const [diasIniciales, setDiasIniciales] = useState("30");
   const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  /** Id máximo del historial al lanzar la carga: se espera una corrida manual con id mayor que termine. */
+  const [esperando, setEsperando] = useState<number | null>(null);
 
   const applyData = useCallback((configResponse: BancoCorreoPagosConfig, historyResponse: BancoCorreoPagosLog[]) => {
     setConfig(configResponse);
@@ -340,6 +417,54 @@ function CorridasTab() {
     };
   }, [applyData]);
 
+  // Tras "Ejecutar ahora": consulta el historial cada 5 s hasta que la corrida termine (máx. 15 min) y avisa en pantalla.
+  useEffect(() => {
+    if (esperando === null) return;
+    let cancelled = false;
+    let intentos = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const consultar = async () => {
+      intentos += 1;
+      try {
+        const [configResponse, historyResponse] = await Promise.all([
+          bancoPagosService.obtenerConfiguracion(),
+          bancoPagosService.obtenerHistorial(),
+        ]);
+        if (cancelled) return;
+        setConfig(configResponse);
+        setHistory(historyResponse);
+
+        const terminada = historyResponse.find((h) => h.id > esperando && h.tipoEjecucion === "MANUAL" && h.estado !== "INICIADO");
+        if (terminada) {
+          setMessage(
+            terminada.estado === "COMPLETADO"
+              ? `Terminó la lectura. ${terminada.mensaje ?? ""}`
+              : `La lectura terminó con error. ${terminada.detalleError ?? terminada.mensaje ?? ""}`,
+          );
+          setEsperando(null);
+          return;
+        }
+      } catch {
+        // Si una consulta falla se sigue intentando en el siguiente ciclo.
+      }
+
+      if (cancelled) return;
+      if (intentos >= 180) {
+        setMessage("La lectura sigue en curso. Revise el historial más tarde.");
+        setEsperando(null);
+        return;
+      }
+      timer = setTimeout(() => void consultar(), 5000);
+    };
+
+    timer = setTimeout(() => void consultar(), 3000);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [esperando]);
+
   const guardar = async () => {
     const dias = Number(diasIniciales);
     if (!Number.isInteger(dias) || dias < 1 || dias > 365) {
@@ -360,16 +485,30 @@ function CorridasTab() {
   };
 
   const ejecutar = async () => {
-    const texto = desde
-      ? `Se leerán los correos entregados desde el ${desde}. Los ya registrados no se duplican. ¿Continuar?`
-      : "Se leerán los correos nuevos desde la última lectura correcta. ¿Continuar?";
+    if (hasta && !desde) {
+      setMessage("Indique también la fecha desde para usar un rango.");
+      return;
+    }
+    if (desde && hasta && hasta < desde) {
+      setMessage("La fecha hasta no puede ser anterior a la fecha desde.");
+      return;
+    }
+
+    const texto = desde && hasta
+      ? `Se leerán los correos entregados del ${desde} al ${hasta}. Los ya registrados no se duplican. ¿Continuar?`
+      : desde
+        ? `Se leerán los correos entregados desde el ${desde} hasta hoy. Los ya registrados no se duplican. ¿Continuar?`
+        : "Se leerán los correos nuevos desde la última lectura correcta. ¿Continuar?";
     if (!window.confirm(texto)) return;
 
     setBusy(true);
     try {
-      const result = await bancoPagosService.ejecutar(desde || undefined);
-      setMessage(`Lectura encolada (${result.jobId}). Actualice el historial en unos segundos.`);
-      await reload();
+      const result = await bancoPagosService.ejecutar(desde || undefined, hasta || undefined);
+      setMessage(
+        `Lectura en curso (${result.jobId}). Esta pantalla avisará al terminar.` +
+          (result.avisoPorCorreo ? " También recibirá un correo con el resultado." : ""),
+      );
+      setEsperando(history.reduce((max, h) => Math.max(max, h.id), 0));
     } catch (error) {
       setMessage(getHttpErrorMessage(error, "No se pudo encolar la lectura."));
     } finally {
@@ -430,11 +569,22 @@ function CorridasTab() {
           <p style={styles.hint}>
             Lee los correos nuevos de Scotiabank y BCP y registra sus pagos. Los correos ya leídos no se duplican.
           </p>
-          <label style={styles.label}>
-            Releer desde (opcional)
-            <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} style={styles.input} />
-          </label>
-          <button type="button" disabled={busy} onClick={() => void ejecutar()} style={styles.button}>Ejecutar ahora</button>
+          <div style={styles.row}>
+            <label style={styles.label}>
+              Desde (opcional)
+              <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} style={styles.input} />
+            </label>
+            <label style={styles.label}>
+              Hasta (opcional)
+              <input type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} style={styles.input} />
+            </label>
+          </div>
+          <p style={styles.hint}>
+            Para la carga inicial indique un rango (máximo 1 año por vez). Sin fechas lee solo lo nuevo desde la última lectura.
+          </p>
+          <button type="button" disabled={busy || esperando !== null} onClick={() => void ejecutar()} style={styles.button}>
+            {esperando !== null ? "Leyendo correos..." : "Ejecutar ahora"}
+          </button>
           <button type="button" disabled={busy} onClick={() => void reload()} style={{ ...styles.buttonSecondary, marginLeft: 8 }}>Actualizar historial</button>
         </section>
       </div>
@@ -457,6 +607,8 @@ function CorridasTab() {
 }
 
 const styles: Record<string, CSSProperties> = {
+  gate: { maxWidth: 360, margin: "48px auto", background: "#fff", border: "1px solid #d8dee8", borderRadius: 8, padding: 24 },
+  error: { color: "#b42318", background: "#fef3f2", border: "1px solid #fecdca", borderRadius: 6, padding: 8, margin: "8px 0 0", fontSize: 13 },
   tabs: { display: "flex", gap: 4, borderBottom: "1px solid #d8dee8", marginBottom: 16 },
   tab: { background: "transparent", border: 0, borderBottom: "3px solid transparent", padding: "10px 16px", cursor: "pointer", color: "#40566d", fontSize: 14 },
   tabActive: { color: "#1f6f8b", borderBottomColor: "#1f6f8b", fontWeight: 600 },

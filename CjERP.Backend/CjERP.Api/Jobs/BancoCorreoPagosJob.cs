@@ -22,5 +22,6 @@ public sealed class BancoCorreoPagosJob
 
     [DisableConcurrentExecution(1800)]
     [AutomaticRetry(Attempts = 1, DelaysInSeconds = new[] { 60 })]
-    public Task EjecutarManualAsync(string usuario, DateTime? desde) => _service.EjecutarAsync("MANUAL", usuario, desde);
+    public Task EjecutarManualAsync(string usuario, DateTime? desde, DateTime? hasta, string? correoAviso) =>
+        _service.EjecutarAsync("MANUAL", usuario, desde, hasta, correoAviso);
 }

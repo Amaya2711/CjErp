@@ -83,6 +83,15 @@ public sealed class BancoCorreoPagosRepository : IBancoCorreoPagosRepository
         return rows.AsList();
     }
 
+    public async Task<string?> ObtenerClaveAccesoAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        var clave = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT TOP (1) ValorIni FROM dbo.Constante WHERE Campo = 'clave_banco' ORDER BY Correlativo;",
+            cancellationToken: cancellationToken));
+        return string.IsNullOrWhiteSpace(clave) ? null : clave.Trim();
+    }
+
     public async Task<long> IniciarLogAsync(BancoCorreoPagosLogDto log, CancellationToken cancellationToken = default)
     {
         await using var connection = _sqlCommandFactory.CreateConnection();
@@ -289,11 +298,11 @@ public sealed class BancoCorreoPagosRepository : IBancoCorreoPagosRepository
             """
             INSERT INTO dbo.BancoPago
                 (IdLectura, Banco, FechaCorreo, FechaOperacion, NroOperacion, TipoOperacion, TipoMoneda, Moneda, Monto,
-                 Comision, TotalCargado, CuentaOrigenTipo, CuentaOrigenNumero, DestinoNombre, DestinoCuenta,
+                 Comision, Itf, TotalCargado, CuentaOrigenTipo, CuentaOrigenNumero, DestinoNombre, DestinoCuenta,
                  BeneficiarioNombre, BeneficiarioTelefono, Canal, Concepto)
             VALUES
                 (@IdLectura, @Banco, @FechaCorreo, @FechaOperacion, @NroOperacion, @TipoOperacion, @TipoMoneda, @Moneda, @Monto,
-                 @Comision, @TotalCargado, @CuentaOrigenTipo, @CuentaOrigenNumero, @DestinoNombre, @DestinoCuenta,
+                 @Comision, @Itf, @TotalCargado, @CuentaOrigenTipo, @CuentaOrigenNumero, @DestinoNombre, @DestinoCuenta,
                  @BeneficiarioNombre, @BeneficiarioTelefono, @Canal, @Concepto);
             """,
             new
@@ -308,6 +317,7 @@ public sealed class BancoCorreoPagosRepository : IBancoCorreoPagosRepository
                 Moneda = Recortar(pago.Moneda, 30),
                 pago.Monto,
                 pago.Comision,
+                pago.Itf,
                 pago.TotalCargado,
                 CuentaOrigenTipo = Recortar(pago.CuentaOrigenTipo, 100),
                 CuentaOrigenNumero = Recortar(pago.CuentaOrigenNumero, 100),
@@ -331,7 +341,7 @@ public sealed class BancoCorreoPagosRepository : IBancoCorreoPagosRepository
             """
             SELECT TOP (5000)
                 Id, Banco, FechaPago, FechaCorreo, FechaOperacion, NroOperacion, TipoOperacion, TipoMoneda, Moneda, Monto,
-                Comision, TotalCargado, CuentaOrigenTipo, CuentaOrigenNumero, DestinoNombre, DestinoCuenta,
+                Comision, Itf, TotalCargado, CuentaOrigenTipo, CuentaOrigenNumero, DestinoNombre, DestinoCuenta,
                 BeneficiarioNombre, BeneficiarioTelefono, Canal, Concepto
             FROM dbo.BancoPago
             WHERE (@Banco IS NULL OR Banco = @Banco)

@@ -1,3 +1,4 @@
+import axios from "axios";
 import httpClient from "./httpClient";
 
 export type BancoPago = {
@@ -12,6 +13,7 @@ export type BancoPago = {
   moneda?: string | null;
   monto: number;
   comision?: number | null;
+  itf?: number | null;
   totalCargado?: number | null;
   cuentaOrigenTipo?: string | null;
   cuentaOrigenNumero?: string | null;
@@ -76,27 +78,68 @@ export type BancoCorreoPagosLog = {
 
 const BASE_URL = "/admin/banco-pagos";
 
+/** Se dispara cuando el servidor deja de aceptar el token (venció o se reinició): la página vuelve a pedir la clave. */
+export const ACCESO_BANCO_BLOQUEADO_EVENT = "bancopagos:bloqueado";
+
+// El token vive solo en memoria: al salir de la página o recargar se vuelve a pedir la clave.
+let accesoToken: string | null = null;
+
+function conToken() {
+  return { headers: { "X-Banco-Acceso": accesoToken ?? "" } };
+}
+
+async function conAcceso<T>(llamada: () => Promise<T>): Promise<T> {
+  try {
+    return await llamada();
+  } catch (error) {
+    if (
+      axios.isAxiosError(error) &&
+      error.response?.status === 403 &&
+      (error.response.data as { code?: string } | undefined)?.code === "CLAVE_REQUERIDA"
+    ) {
+      accesoToken = null;
+      window.dispatchEvent(new Event(ACCESO_BANCO_BLOQUEADO_EVENT));
+    }
+    throw error;
+  }
+}
+
 export const bancoPagosService = {
+  /** Valida la clave (Constante clave_banco) en el servidor; si es correcta guarda el token para las demás llamadas. */
+  async validarClave(clave: string) {
+    const result = await httpClient.post<{ token: string; expiraMinutos: number }>(`${BASE_URL}/validar-clave`, { clave });
+    accesoToken = result.token;
+    return result;
+  },
+  cerrarAcceso() {
+    accesoToken = null;
+  },
   listarPagos(filtro: BancoPagoFiltro) {
-    return httpClient.get<BancoPago[]>(`${BASE_URL}/pagos`, { params: filtro });
+    return conAcceso(() => httpClient.get<BancoPago[]>(`${BASE_URL}/pagos`, { params: filtro, ...conToken() }));
   },
   listarLecturas(estado?: string, top = 200) {
-    return httpClient.get<BancoCorreoLectura[]>(`${BASE_URL}/lecturas`, { params: { estado, top } });
+    return conAcceso(() => httpClient.get<BancoCorreoLectura[]>(`${BASE_URL}/lecturas`, { params: { estado, top }, ...conToken() }));
   },
   obtenerConfiguracion() {
-    return httpClient.get<BancoCorreoPagosConfig>(`${BASE_URL}/configuracion`);
+    return conAcceso(() => httpClient.get<BancoCorreoPagosConfig>(`${BASE_URL}/configuracion`, conToken()));
   },
   actualizarConfiguracion(payload: BancoCorreoPagosConfigUpdate) {
-    return httpClient.put<void>(`${BASE_URL}/configuracion`, payload);
+    return conAcceso(() => httpClient.put<void>(`${BASE_URL}/configuracion`, payload, conToken()));
   },
-  /** Encola la lectura. `desde` (yyyy-MM-dd) fuerza la ventana de correos; sin él se lee desde la última corrida correcta. */
-  ejecutar(desde?: string) {
-    return httpClient.post<{ accepted: boolean; jobId: string }>(`${BASE_URL}/ejecutar`, { desde: desde || null });
+  /** Encola la lectura. `desde`/`hasta` (yyyy-MM-dd, ambos inclusive) fijan el rango de correos; sin ellos se lee desde la ultima corrida correcta. */
+  ejecutar(desde?: string, hasta?: string) {
+    return conAcceso(() =>
+      httpClient.post<{ accepted: boolean; jobId: string; avisoPorCorreo?: boolean }>(
+        `${BASE_URL}/ejecutar`,
+        { desde: desde || null, hasta: hasta || null },
+        conToken(),
+      ),
+    );
   },
   reprocesar() {
-    return httpClient.post<BancoCorreoPagosLog>(`${BASE_URL}/reprocesar`);
+    return conAcceso(() => httpClient.post<BancoCorreoPagosLog>(`${BASE_URL}/reprocesar`, undefined, conToken()));
   },
   obtenerHistorial(top = 100) {
-    return httpClient.get<BancoCorreoPagosLog[]>(`${BASE_URL}/historial`, { params: { top } });
+    return conAcceso(() => httpClient.get<BancoCorreoPagosLog[]>(`${BASE_URL}/historial`, { params: { top }, ...conToken() }));
   },
 };

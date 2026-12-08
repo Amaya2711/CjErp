@@ -311,7 +311,10 @@ builder.Services.AddScoped<IBancoCorreoPagosRepository, BancoCorreoPagosReposito
 builder.Services.AddScoped<IBancoCorreoReader, CjERP.Infrastructure.Services.BancoCorreo.GmailImapReader>();
 builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.ScotiabankCorreoParser>();
 builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.BcpCorreoParser>();
+builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.BbvaCorreoParser>();
 builder.Services.AddScoped<IBancoCorreoPagosService, BancoCorreoPagosService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<IBancoPagosAccesoService, BancoPagosAccesoService>();
 builder.Services.AddScoped<IBancoCorreoPagosJobScheduler, BancoCorreoPagosJobScheduler>();
 builder.Services.AddScoped<IEmpleadosListaSharePointRepository, EmpleadosListaSharePointRepository>();
 builder.Services.AddScoped<IEmpleadosListaSharePointService, EmpleadosListaSharePointService>();

@@ -1,4 +1,4 @@
--- Control de pagos bancarios leidos desde correo (Gmail por IMAP): Scotiabank y BCP (BBVA: fase 2).
+-- Control de pagos bancarios leidos desde correo (Gmail por IMAP): Scotiabank y BCP (BBVA e Interbank: fase 2).
 -- PV: NO ejecutado en la BD real. Idempotente. Las tablas NO se autocrean desde el backend: ejecutar este script
 -- antes de usar la pantalla / el job. Sin tabla de conciliacion: solo registro y consulta de gastos.
 --
@@ -58,7 +58,7 @@ BEGIN
     CREATE TABLE dbo.BancoCorreoConfig
     (
         Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_BancoCorreoConfig PRIMARY KEY,
-        Banco VARCHAR(30) NOT NULL,                      -- SCOTIABANK | BCP | (BBVA fase 2)
+        Banco VARCHAR(30) NOT NULL,                      -- SCOTIABANK | BCP | (BBVA, Interbank: fase 2)
         Activo BIT NOT NULL CONSTRAINT DF_BancoCorreoConfig_Activo DEFAULT (1),
         DondeBuscar VARCHAR(10) NOT NULL,                -- ASUNTO | CUERPO
         Patron NVARCHAR(200) NOT NULL,                   -- el correo es del banco si el asunto/cuerpo contiene este texto
@@ -67,7 +67,7 @@ BEGIN
     );
 END;
 
--- Mismas reglas del flujo n8n (nodos "Si" y "Si1"): Scotiabank por asunto, BCP por texto del cuerpo.
+-- Mismas reglas del flujo n8n (nodos "Si" y "Si1"): Scotiabank por asunto, BCP por texto del cuerpo. 
 IF NOT EXISTS (SELECT 1 FROM dbo.BancoCorreoConfig WHERE Banco = 'SCOTIABANK' AND DondeBuscar = 'ASUNTO')
     INSERT INTO dbo.BancoCorreoConfig (Banco, DondeBuscar, Patron)
     VALUES ('SCOTIABANK', 'ASUNTO', N'Constancia de operación - Transferencia');
@@ -112,6 +112,7 @@ BEGIN
         Moneda NVARCHAR(30) NULL,
         Monto DECIMAL(18,2) NOT NULL,                    -- moneda REAL del recibo; nunca convertido a soles
         Comision DECIMAL(18,2) NULL,
+        Itf DECIMAL(18,2) NULL,                          -- BBVA lo informa aparte (impuesto a las transacciones financieras)
         TotalCargado DECIMAL(18,2) NULL,
         CuentaOrigenTipo NVARCHAR(100) NULL,
         CuentaOrigenNumero NVARCHAR(100) NULL,
@@ -127,5 +128,15 @@ BEGIN
     CREATE UNIQUE INDEX UX_BancoPago_Banco_NroOperacion ON dbo.BancoPago (Banco, NroOperacion) WHERE NroOperacion IS NOT NULL;
     CREATE INDEX IX_BancoPago_FechaPago ON dbo.BancoPago (FechaPago DESC) INCLUDE (Banco, TipoMoneda, Monto);
 END;
+
+-- BBVA: fase 2. El lector existe (BbvaCorreoParser) pero sus reglas nacen INACTIVAS: no se lee ningun correo de BBVA hasta
+-- activarlas (UPDATE dbo.BancoCorreoConfig SET Activo = 1 WHERE Banco = 'BBVA'). Los avisos de consumo con tarjeta son gastos
+-- con tarjeta, no transferencias: decidir aparte si entran al control.
+IF NOT EXISTS (SELECT 1 FROM dbo.BancoCorreoConfig WHERE Banco = 'BBVA' AND DondeBuscar = 'ASUNTO' AND Patron = N'Constancia Transf. Interbancaria')
+    INSERT INTO dbo.BancoCorreoConfig (Banco, Activo, DondeBuscar, Patron)
+    VALUES ('BBVA', 0, 'ASUNTO', N'Constancia Transf. Interbancaria');
+IF NOT EXISTS (SELECT 1 FROM dbo.BancoCorreoConfig WHERE Banco = 'BBVA' AND DondeBuscar = 'ASUNTO' AND Patron = N'Has realizado un consumo con tu tarjeta')
+    INSERT INTO dbo.BancoCorreoConfig (Banco, Activo, DondeBuscar, Patron)
+    VALUES ('BBVA', 0, 'ASUNTO', N'Has realizado un consumo con tu tarjeta');
 
 COMMIT;

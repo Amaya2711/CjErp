@@ -12,7 +12,7 @@ public interface IBancoCorreoPagosJobScheduler
     Task ReprogramarAsync(CancellationToken cancellationToken = default);
     Task<BancoCorreoPagosConfigDto> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default);
     Task ActualizarConfiguracionAsync(BancoCorreoPagosConfigUpdateDto request, string usuario, CancellationToken cancellationToken = default);
-    string EncolarEjecucionManual(string usuario, DateTime? desde);
+    string EncolarEjecucionManual(string usuario, DateTime? desde, DateTime? hasta, string? correoAviso);
 }
 
 /// <summary>Programa la lectura diaria (hora configurable, hora de Lima) y encola las ejecuciones a demanda.</summary>
@@ -76,7 +76,7 @@ public sealed class BancoCorreoPagosJobScheduler : IBancoCorreoPagosJobScheduler
             throw new ArgumentException("Los dias iniciales deben estar entre 1 y 365.");
 
         if (request.Activo && !_reader.EstaConfigurado)
-            throw new ArgumentException("Primero configure la casilla de Gmail en el servidor (BancoCorreo__User y BancoCorreo__AppPassword).");
+            throw new ArgumentException("Primero configure la casilla de Gmail en el servidor (BancoCorreo__User y las credenciales OAuth o la contraseña de aplicación).");
 
         await _repository.GuardarConfiguracionAsync(new BancoCorreoPagosConfigDto
         {
@@ -90,6 +90,6 @@ public sealed class BancoCorreoPagosJobScheduler : IBancoCorreoPagosJobScheduler
         await ReprogramarAsync(cancellationToken);
     }
 
-    public string EncolarEjecucionManual(string usuario, DateTime? desde) =>
-        _backgroundJobClient.Enqueue<BancoCorreoPagosJob>(job => job.EjecutarManualAsync(usuario, desde));
+    public string EncolarEjecucionManual(string usuario, DateTime? desde, DateTime? hasta, string? correoAviso) =>
+        _backgroundJobClient.Enqueue<BancoCorreoPagosJob>(job => job.EjecutarManualAsync(usuario, desde, hasta, correoAviso));
 }

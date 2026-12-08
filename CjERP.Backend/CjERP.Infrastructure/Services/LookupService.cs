@@ -152,6 +152,10 @@ namespace CjERP.Infrastructure.Services
 
         public async Task<IEnumerable<ConstanteLookupDto>> ListarConstantesPorCampoAsync(string campo, CancellationToken cancellationToken = default)
         {
+            // Constantes que guardan claves de acceso: nunca salen por el endpoint generico de catalogos.
+            if (string.Equals(campo?.Trim(), "clave_banco", StringComparison.OrdinalIgnoreCase))
+                return Enumerable.Empty<ConstanteLookupDto>();
+
             await using var connection = _sqlCommandFactory.CreateConnection();
 
             var rows = await connection.QueryAsync(

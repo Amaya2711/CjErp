@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CjERP.Application.DTOs;
 using CjERP.Application.Interfaces.Services;
 using CjERP.Shared.Configuration;
@@ -12,11 +13,14 @@ using MimeKit;
 namespace CjERP.Infrastructure.Services.BancoCorreo;
 
 /// <summary>
-/// Lee la casilla de Gmail por IMAP con una contraseña de aplicación. Solo lectura: no marca ni mueve correos. Descarga
+/// Lee la casilla de Gmail por IMAP, iniciando sesion con OAuth (refresh token, sin verificacion en dos pasos) o, si no hay
+/// OAuth, con una contrasena de aplicacion. Solo lectura: no marca ni mueve correos. Descarga
 /// únicamente las partes de texto y HTML (no los adjuntos) de los correos que aún no se registraron.
 /// </summary>
 public sealed class GmailImapReader : IBancoCorreoReader
 {
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+
     private readonly BancoCorreoSettings _settings;
     private readonly ILogger<GmailImapReader> _logger;
 
@@ -26,29 +30,47 @@ public sealed class GmailImapReader : IBancoCorreoReader
         _logger = logger;
     }
 
+    private bool UsaOAuth =>
+        !string.IsNullOrWhiteSpace(_settings.ClientId)
+        && !string.IsNullOrWhiteSpace(_settings.ClientSecret)
+        && !string.IsNullOrWhiteSpace(_settings.RefreshToken);
+
     public bool EstaConfigurado =>
-        !string.IsNullOrWhiteSpace(_settings.User) && !string.IsNullOrWhiteSpace(_settings.AppPassword);
+        !string.IsNullOrWhiteSpace(_settings.User) && (UsaOAuth || !string.IsNullOrWhiteSpace(_settings.AppPassword));
 
     public async Task<BancoCorreoLecturaResultado> LeerAsync(
         DateTime desde,
+        DateTime? hasta,
         ISet<string> yaLeidos,
         Func<BancoCorreoMensaje, bool> interesa,
         CancellationToken cancellationToken = default)
     {
         if (!EstaConfigurado)
             throw new InvalidOperationException(
-                "Falta configurar la casilla de Gmail en el servidor (variables BancoCorreo__User y BancoCorreo__AppPassword).");
+                "Falta configurar la casilla de Gmail en el servidor: BancoCorreo__User y, o bien las credenciales OAuth " +
+                "(BancoCorreo__ClientId, BancoCorreo__ClientSecret y BancoCorreo__RefreshToken), o bien BancoCorreo__AppPassword.");
 
         using var client = new ImapClient { Timeout = Math.Max(10, _settings.TimeoutSeconds) * 1000 };
         await client.ConnectAsync(_settings.Host, _settings.Port, SecureSocketOptions.SslOnConnect, cancellationToken);
-        await client.AuthenticateAsync(_settings.User, _settings.AppPassword, cancellationToken);
+        if (UsaOAuth)
+        {
+            var accessToken = await ObtenerAccessTokenAsync(cancellationToken);
+            await client.AuthenticateAsync(new SaslMechanismOAuth2(_settings.User, accessToken), cancellationToken);
+        }
+        else
+        {
+            await client.AuthenticateAsync(_settings.User, _settings.AppPassword, cancellationToken);
+        }
 
         var carpeta = string.Equals(_settings.Carpeta, "INBOX", StringComparison.OrdinalIgnoreCase)
             ? client.Inbox
             : await client.GetFolderAsync(_settings.Carpeta, cancellationToken);
         await carpeta.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
 
-        var uids = await carpeta.SearchAsync(SearchQuery.DeliveredAfter(desde.Date), cancellationToken);
+        // SINCE es inclusivo y BEFORE exclusivo, ambos por fecha (sin hora): para incluir el dia "hasta" se pide antes del dia siguiente.
+        SearchQuery consulta = SearchQuery.DeliveredAfter(desde.Date);
+        if (hasta is not null) consulta = consulta.And(SearchQuery.DeliveredBefore(hasta.Value.Date.AddDays(1)));
+        var uids = await carpeta.SearchAsync(consulta, cancellationToken);
         var resumenes = uids.Count == 0
             ? new List<IMessageSummary>()
             : (await carpeta.FetchAsync(
@@ -88,6 +110,33 @@ public sealed class GmailImapReader : IBancoCorreoReader
 
         await client.DisconnectAsync(true, cancellationToken);
         return new BancoCorreoLecturaResultado(resumenes.Count, aceptados);
+    }
+
+    /// <summary>Cambia el refresh token por un token de acceso de corta vida (dura ~1 hora; se pide uno por lectura).</summary>
+    private async Task<string> ObtenerAccessTokenAsync(CancellationToken cancellationToken)
+    {
+        using var contenido = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["client_id"] = _settings.ClientId,
+            ["client_secret"] = _settings.ClientSecret,
+            ["refresh_token"] = _settings.RefreshToken,
+            ["grant_type"] = "refresh_token"
+        });
+        using var respuesta = await Http.PostAsync("https://oauth2.googleapis.com/token", contenido, cancellationToken);
+        var cuerpo = await respuesta.Content.ReadAsStringAsync(cancellationToken);
+
+        if (!respuesta.IsSuccessStatusCode)
+        {
+            string? codigo = null;
+            try { codigo = JsonDocument.Parse(cuerpo).RootElement.GetProperty("error").GetString(); } catch { /* respuesta no JSON */ }
+            throw new InvalidOperationException(codigo == "invalid_grant"
+                ? "Google rechazo el token de Gmail (vencio o fue revocado). Genere un nuevo BancoCorreo__RefreshToken; si la app OAuth sigue en modo 'pruebas' el token vence a los 7 dias: publiquela como 'en produccion'."
+                : $"No se pudo obtener el token de acceso de Gmail (HTTP {(int)respuesta.StatusCode}{(codigo is null ? string.Empty : ": " + codigo)}). Revise BancoCorreo__ClientId y BancoCorreo__ClientSecret.");
+        }
+
+        using var documento = JsonDocument.Parse(cuerpo);
+        return documento.RootElement.GetProperty("access_token").GetString()
+            ?? throw new InvalidOperationException("Google no devolvio un token de acceso.");
     }
 
     private static async Task<string?> LeerParteAsync(

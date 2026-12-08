@@ -28,6 +28,8 @@ public static class BancoCorreoTexto
         var s = EstiloOScript.Replace(html, " ");
         s = Regex.Replace(s, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"</(p|div|tr|li|h\d)>", "\n", RegexOptions.IgnoreCase);
+        // Celdas de tabla separadas por espacio: si no, "Comisión</td><td>S/ 0.00" quedaría "ComisiónS/ 0.00".
+        s = Regex.Replace(s, @"</t[dh]>", " ", RegexOptions.IgnoreCase);
         s = Etiquetas.Replace(s, string.Empty);
         return NormalizarTexto(WebUtility.HtmlDecode(s));
     }
@@ -108,9 +110,9 @@ public static class BancoCorreoTexto
         var palabra = palabraMoneda?.Trim().Trim('*').Trim();
         if (!string.IsNullOrEmpty(palabra))
         {
-            if (Contiene(palabra, "sol")) return (1, "SOLES");
+            if (Contiene(palabra, "sol") || palabra.Equals("PEN", StringComparison.OrdinalIgnoreCase)) return (1, "SOLES");
             if (Contiene(palabra, "dolar") || Contiene(palabra, "usd")) return (2, "DOLARES");
-            if (Contiene(palabra, "euro")) return (3, "EUROS");
+            if (Contiene(palabra, "euro") || palabra.Equals("EUR", StringComparison.OrdinalIgnoreCase)) return (3, "EUROS");
         }
 
         var t = textoMonto?.TrimStart() ?? string.Empty;
@@ -150,6 +152,31 @@ public static class BancoCorreoTexto
             return h;
 
         return null;
+    }
+
+    private static readonly Dictionary<string, int> MesesCortos = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ene"] = 1, ["feb"] = 2, ["mar"] = 3, ["abr"] = 4, ["may"] = 5, ["jun"] = 6,
+        ["jul"] = 7, ["ago"] = 8, ["set"] = 9, ["sep"] = 9, ["oct"] = 10, ["nov"] = 11, ["dic"] = 12
+    };
+
+    /// <summary>
+    /// Fecha corta sin año, como la trae Scotiabank ("07 dic., 09:33 am"). El año sale de la fecha del correo; si la fecha
+    /// resultante quedara en el futuro (correo de enero con operación de diciembre) se usa el año anterior.
+    /// </summary>
+    public static DateTime? ParsearFechaCorta(string? texto, DateTime fechaCorreoLima)
+    {
+        if (string.IsNullOrWhiteSpace(texto)) return null;
+
+        var m = Regex.Match(texto,
+            @"(?<d>\d{1,2})\s+(?<mes>ene|feb|mar|abr|may|jun|jul|ago|set|sep|oct|nov|dic)[a-z]*\.?,?\s+(?<h>\d{1,2}):(?<mi>\d{2})(?::(?<s>\d{2}))?\s*(?<ap>[ap]\.?\s?m\.?)?",
+            RegexOptions.IgnoreCase);
+        if (!m.Success || !MesesCortos.TryGetValue(m.Groups["mes"].Value, out var mes)) return null;
+
+        var dia = int.Parse(m.Groups["d"].Value);
+        if (!TryCrear(fechaCorreoLima.Year, mes, dia, m, out var fecha)) return null;
+        if (fecha > fechaCorreoLima.AddDays(2) && TryCrear(fechaCorreoLima.Year - 1, mes, dia, m, out var anterior)) return anterior;
+        return fecha;
     }
 
     private static bool TryCrear(int anio, int mes, int dia, Match m, out DateTime fecha)

@@ -18,11 +18,12 @@ public interface IBancoCorreoReader
     bool EstaConfigurado { get; }
 
     /// <summary>
-    /// Recorre los correos entregados desde <paramref name="desde"/> y devuelve solo los que <paramref name="interesa"/>
-    /// acepta. Los MessageId de <paramref name="yaLeidos"/> no se descargan. Devuelve también cuántos correos revisó.
+    /// Recorre los correos entregados desde <paramref name="desde"/> (hasta <paramref name="hasta"/> inclusive, si se indica)
+    /// y devuelve solo los que <paramref name="interesa"/> acepta. Los MessageId de <paramref name="yaLeidos"/> no se descargan. Devuelve también cuántos correos revisó.
     /// </summary>
     Task<BancoCorreoLecturaResultado> LeerAsync(
         DateTime desde,
+        DateTime? hasta,
         ISet<string> yaLeidos,
         Func<BancoCorreoMensaje, bool> interesa,
         CancellationToken cancellationToken = default);

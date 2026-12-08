@@ -25,8 +25,10 @@ public sealed class BancoCorreoPagosConfigUpdateDto
 
 public sealed class BancoCorreoPagosEjecutarDto
 {
-    /// <summary>Opcional: vuelve a leer los correos entregados desde esta fecha (sirve para recuperar un periodo).</summary>
+    /// <summary>Opcional: vuelve a leer los correos entregados desde esta fecha (sirve para recuperar un periodo o hacer la carga inicial).</summary>
     public DateTime? Desde { get; set; }
+    /// <summary>Opcional: ultima fecha del rango (inclusive). Requiere <see cref="Desde"/>; sin ella se lee hasta hoy.</summary>
+    public DateTime? Hasta { get; set; }
 }
 
 public sealed class BancoCorreoPagosLogDto
@@ -75,6 +77,7 @@ public sealed class BancoPagoParseadoDto
     public string? Moneda { get; set; }
     public decimal Monto { get; set; }
     public decimal? Comision { get; set; }
+    public decimal? Itf { get; set; }
     public decimal? TotalCargado { get; set; }
     public string? CuentaOrigenTipo { get; set; }
     public string? CuentaOrigenNumero { get; set; }
@@ -99,6 +102,7 @@ public sealed class BancoPagoDto
     public string? Moneda { get; set; }
     public decimal Monto { get; set; }
     public decimal? Comision { get; set; }
+    public decimal? Itf { get; set; }
     public decimal? TotalCargado { get; set; }
     public string? CuentaOrigenTipo { get; set; }
     public string? CuentaOrigenNumero { get; set; }
