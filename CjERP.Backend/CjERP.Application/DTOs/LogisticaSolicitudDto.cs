@@ -114,6 +114,26 @@ public class LogisticaSolicitudHistorialConsultaDto
     public string? Serie { get; set; }
 }
 
+/// <summary>Una serie encontrada en DetLogistica (stock) y/o DetSolicitud (solicitudes), con su ubicacion.</summary>
+public class LogisticaSerieConsultaDto
+{
+    public string Serie { get; set; } = string.Empty;
+    public string? CodPap { get; set; }
+    public string? NombreMaterial { get; set; }
+    /// <summary>En stock, En curso, Por validar, Solo en solicitud u Otro estado.</summary>
+    public string Ubicacion { get; set; } = string.Empty;
+    public int? IdEstadoSerie { get; set; }
+    public string? PedidoSap { get; set; }
+    public string? IdSiteStock { get; set; }
+    public string? NroSolicitud { get; set; }
+    public string? Posicion { get; set; }
+    public int? IdEstadoSolicitud { get; set; }
+    public string? NomEstadoSolicitud { get; set; }
+    public DateTime? FechaSolicitud { get; set; }
+    public string? IdSite { get; set; }
+    public string? NombreSite { get; set; }
+}
+
 public class LogisticaSolicitudHistorialDto : LogisticaSolicitudPorAprobarDto
 {
     public string? NomEstado { get; set; }

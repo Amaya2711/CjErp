@@ -304,6 +304,25 @@ export type SolicitudHistorialConsulta = {
 
 export type SolicitudHistorial = SolicitudPorAprobar & { nomEstado?: string | null };
 
+/** Serie hallada en DetLogistica (stock) y/o DetSolicitud (solicitudes). */
+export type SerieConsulta = {
+  serie: string;
+  codPap?: string | null;
+  nombreMaterial?: string | null;
+  /** En stock, En curso, Por validar, Solo en solicitud u Otro estado. */
+  ubicacion: string;
+  idEstadoSerie?: number | null;
+  pedidoSap?: string | null;
+  idSiteStock?: string | null;
+  nroSolicitud?: string | null;
+  posicion?: string | null;
+  idEstadoSolicitud?: number | null;
+  nomEstadoSolicitud?: string | null;
+  fechaSolicitud?: string | null;
+  idSite?: string | null;
+  nombreSite?: string | null;
+};
+
 export type SolicitudDetalle = {
   posicion?: string | null;
   correlativo?: string | null;

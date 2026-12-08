@@ -1,5 +1,6 @@
 import httpClient from "./httpClient";
 import type {
+  SerieConsulta,
   SolicitudHistorial,
   SolicitudHistorialConsulta,
   CampoConsulta,
@@ -137,6 +138,11 @@ export async function registrarSolicitudEquipos(request: SolicitudRegistrar) {
 
 export async function listarHistorialSolicitudes(consulta: SolicitudHistorialConsulta) {
   return await httpClient.post<SolicitudHistorial[]>("/logistica/equipos/solicitud/historial", consulta, { timeout: 120000 });
+}
+
+/** Busca una serie (parcial) en stock (DetLogistica) y en solicitudes (DetSolicitud) e indica si está en stock o en curso. */
+export async function consultarSerie(serie: string) {
+  return await httpClient.get<SerieConsulta[]>("/logistica/equipos/serie", { params: { serie }, timeout: 120000 });
 }
 
 export async function listarSolicitudesPorAprobar(consulta: SolicitudPorAprobarConsulta) {

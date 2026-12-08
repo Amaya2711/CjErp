@@ -420,6 +420,20 @@ public class LogisticaEquiposService : ILogisticaEquiposService
                 commandTimeout: 120));
     }
 
+    public async Task<IEnumerable<LogisticaSerieConsultaDto>> ConsultarSerieAsync(
+        string serie,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        return await connection.QueryAsync<LogisticaSerieConsultaDto>(
+            _sqlCommandFactory.Create(
+                "dbo.sp_Logistica_Serie_Consultar",
+                new { Serie = NullIfWhiteSpace(serie) },
+                CommandType.StoredProcedure,
+                cancellationToken,
+                commandTimeout: 120));
+    }
+
     public async Task<IEnumerable<LogisticaSolicitudDetalleDto>> ListarDetalleSolicitudAsync(
         string nroSolicitud,
         CancellationToken cancellationToken = default)

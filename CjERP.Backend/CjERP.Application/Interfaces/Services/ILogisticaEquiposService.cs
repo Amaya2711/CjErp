@@ -91,6 +91,11 @@ public interface ILogisticaEquiposService
         LogisticaSolicitudHistorialConsultaDto consulta,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Busca una serie (parcial) en DetLogistica y DetSolicitud e indica si esta en stock o en curso.</summary>
+    Task<IEnumerable<LogisticaSerieConsultaDto>> ConsultarSerieAsync(
+        string serie,
+        CancellationToken cancellationToken = default);
+
     Task<IEnumerable<LogisticaSolicitudDetalleDto>> ListarDetalleSolicitudAsync(
         string nroSolicitud,
         CancellationToken cancellationToken = default);

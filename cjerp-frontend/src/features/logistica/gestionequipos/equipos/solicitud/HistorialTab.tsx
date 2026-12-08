@@ -3,9 +3,9 @@ import MotivoRechazoDialog from "./MotivoRechazoDialog";
 import DataGridPro from "../../../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../../../components/datagrid/types";
 import { FiltroOperativoLookup } from "../../../../../components/lookups/FiltroOperativoLookup";
-import { listarDetalleSolicitud, listarHistorialSolicitudes, rechazarSolicitudesEquipos } from "../../../../../api/logisticaEquiposService";
+import { consultarSerie, listarDetalleSolicitud, listarHistorialSolicitudes, rechazarSolicitudesEquipos } from "../../../../../api/logisticaEquiposService";
 import type { FiltroOperativoValue } from "../../../../../models/filtroOperativo";
-import type { SolicitudDetalle, SolicitudHistorial } from "../../../../../models/logisticaEquipos";
+import type { SerieConsulta, SolicitudDetalle, SolicitudHistorial } from "../../../../../models/logisticaEquipos";
 import { getHttpErrorMessage } from "../../../../../utils/httpError";
 import { ingresoStyles as styles } from "../ingreso/ingresoComun";
 
@@ -72,6 +72,41 @@ const COLUMNAS_DETALLE: GridColumn<SolicitudDetalle>[] = [
   { dataField: "nomEstado", caption: "Estado", width: 130 },
 ];
 
+const COLOR_UBICACION: Record<string, { fondo: string; texto: string }> = {
+  "En stock": { fondo: "#DCFCE7", texto: "#166534" },
+  "En curso": { fondo: "#FEF3C7", texto: "#92400E" },
+  "Por validar": { fondo: "#E0F2FE", texto: "#075985" },
+  "Solo en solicitud": { fondo: "#FEE2E2", texto: "#991B1B" },
+};
+
+/** Series halladas (solo en la página de despacho): dónde está cada una, en stock o en curso. */
+const COLUMNAS_SERIE: GridColumn<SerieConsulta>[] = [
+  {
+    dataField: "ubicacion",
+    caption: "Ubicación",
+    width: 130,
+    cellRender: (valor) => {
+      const texto = String(valor ?? "");
+      const c = COLOR_UBICACION[texto] ?? { fondo: "#E2E8F0", texto: "#334155" };
+      return <span style={{ background: c.fondo, color: c.texto, borderRadius: 999, padding: "1px 10px", fontSize: 12, fontWeight: 600 }}>{texto}</span>;
+    },
+  },
+  { dataField: "serie", caption: "Serie", width: 150 },
+  { dataField: "codPap", caption: "Código", width: 110 },
+  { dataField: "nombreMaterial", caption: "Material", width: 260 },
+  { dataField: "idEstadoSerie", caption: "Est. stock", dataType: "number", width: 90 },
+  { dataField: "pedidoSap", caption: "Pedido SAP", width: 110 },
+  { dataField: "idSiteStock", caption: "Site stock", width: 100 },
+  { dataField: "nroSolicitud", caption: "Última solicitud", width: 120 },
+  { dataField: "posicion", caption: "Pos.", width: 60 },
+  { dataField: "nomEstadoSolicitud", caption: "Estado solicitud", width: 140 },
+  { dataField: "fechaSolicitud", caption: "Fecha", width: 100, calculateCellValue: (r) => fechaCorta(r.fechaSolicitud) },
+  { dataField: "idSite", caption: "Site destino", width: 100 },
+  { dataField: "nombreSite", caption: "Desc. site destino", width: 200 },
+];
+
+const claveSerie = (fila: SerieConsulta) => `${fila.serie}|${fila.codPap ?? ""}|${fila.nroSolicitud ?? ""}|${fila.posicion ?? ""}`;
+
 const claveDetalle = (fila: SolicitudDetalle) => `${fila.posicion ?? ""}|${fila.codPap ?? ""}|${fila.serie ?? ""}`;
 
 /** Pestaña "Historial": todas las solicitudes registradas (cualquier estado), con filtros. Solo consulta. */
@@ -86,6 +121,8 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
   const [usaRelacion, setUsaRelacion] = useState(false);
   const [relacion, setRelacion] = useState<FiltroOperativoValue>({});
   const [filas, setFilas] = useState<SolicitudHistorial[]>([]);
+  const [series, setSeries] = useState<SerieConsulta[]>([]);
+  const [serieConsultada, setSerieConsultada] = useState("");
   const [detalle, setDetalle] = useState<SolicitudDetalle[]>([]);
   const [nroDetalle, setNroDetalle] = useState("");
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
@@ -113,7 +150,9 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
     setDetalle([]);
     setNroDetalle("");
     try {
-      const datos = await listarHistorialSolicitudes({
+      // En la página de despacho, la serie también se busca en stock (DetLogistica) y en solicitudes (DetSolicitud).
+      const buscaSerie = soloConsulta && serieBuscada !== "";
+      const [datos, seriesHalladas] = await Promise.all([listarHistorialSolicitudes({
         // Con número de solicitud se ignoran las fechas: se busca esa solicitud en todo el historial.
         fechaIni: numero || serieBuscada ? undefined : fechaIni || undefined,
         fechaFin: numero || serieBuscada ? undefined : fechaFin || undefined,
@@ -125,15 +164,17 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
         idSite: f?.idSite,
         correSite: f?.correlativo,
         solicitante: solicitante.trim() || undefined,
-      });
+      }), buscaSerie ? consultarSerie(serieBuscada) : Promise.resolve<SerieConsulta[]>([])]);
       setFilas(datos);
+      setSeries(seriesHalladas);
+      setSerieConsultada(buscaSerie ? serieBuscada : "");
       setConsultado(true);
     } catch (err) {
       setError(getHttpErrorMessage(err, "No se pudo consultar el historial."));
     } finally {
       setCargando(false);
     }
-  }, [usaRelacion, relacion, nro, serie, fechaIni, fechaFin, idEstado, solicitante]);
+  }, [usaRelacion, relacion, nro, serie, fechaIni, fechaFin, idEstado, solicitante, soloConsulta]);
 
   // Al abrir la pestaña se muestran los últimos 30 días.
   useEffect(() => {
@@ -275,6 +316,9 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
     setFechaIni(fechaIso(30));
     setFechaFin(fechaIso());
     setNro("");
+    setSerie("");
+    setSeries([]);
+    setSerieConsultada("");
     setIdEstado("");
     setSolicitante("");
     setUsaRelacion(false);
@@ -345,6 +389,27 @@ export default function HistorialTab({ soloConsulta = false, stateKey = "logisti
 
       {error ? <div role="alert" style={styles.error}>{error}</div> : null}
       {mensaje ? <div role="status" style={styles.ok}>{mensaje}</div> : null}
+
+      {serieConsultada ? (
+        <div style={{ marginBottom: 8 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "#17143A", margin: "0 0 4px" }}>
+            {`Series que contienen «${serieConsultada}»: ${series.length}. En stock: ${series.filter((s) => s.ubicacion === "En stock").length}. En curso: ${series.filter((s) => s.ubicacion === "En curso").length}.`}
+          </div>
+          <DataGridPro<SerieConsulta>
+            dataSource={series}
+            columns={COLUMNAS_SERIE}
+            keyExpr={claveSerie}
+            height={240}
+            noDataText="La serie no existe en stock (DetLogistica) ni en solicitudes (DetSolicitud)."
+            showSearchPanel={false}
+            allowExport
+            exportFileName="consulta_series"
+            rowAlternation={false}
+            rowPadding="3px 8px"
+            paging={false}
+          />
+        </div>
+      ) : null}
 
       <div style={styles.gridHost}>
         <DataGridPro<SolicitudHistorial>

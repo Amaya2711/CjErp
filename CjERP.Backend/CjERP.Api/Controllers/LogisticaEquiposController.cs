@@ -182,6 +182,13 @@ public class LogisticaEquiposController : ControllerBase
     public Task<IActionResult> HistorialSolicitudes([FromBody] LogisticaSolicitudHistorialConsultaDto request, CancellationToken cancellationToken = default)
         => Ejecutar(async () => await _service.ListarHistorialSolicitudesAsync(request ?? new LogisticaSolicitudHistorialConsultaDto(), cancellationToken), "consultar el historial de solicitudes");
 
+    /// <summary>Busca una serie (parcial) en DetLogistica y DetSolicitud e indica si esta en stock o en curso.</summary>
+    [HttpGet("serie")]
+    public Task<IActionResult> ConsultarSerie([FromQuery] string serie, CancellationToken cancellationToken = default)
+        => string.IsNullOrWhiteSpace(serie)
+            ? Task.FromResult<IActionResult>(BadRequest(new { success = false, message = "Indique la serie a buscar." }))
+            : Ejecutar(async () => await _service.ConsultarSerieAsync(serie, cancellationToken), "consultar la serie");
+
     /// <summary>Rechaza solicitudes x aprobar (9) o sin aprobacion (3) desde el Historial: devuelve el stock a Disponible. No envia correo.</summary>
     [HttpPost("solicitud/rechazar")]
     public Task<IActionResult> RechazarSolicitudes([FromBody] LogisticaSolicitudRechazarDto request, CancellationToken cancellationToken = default)
