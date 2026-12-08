@@ -315,7 +315,6 @@ builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.Ban
 builder.Services.AddScoped<IBancoCorreoParser, CjERP.Infrastructure.Services.BancoCorreo.InterbankCorreoParser>();
 builder.Services.AddScoped<IBancoCorreoPagosService, BancoCorreoPagosService>();
 builder.Services.AddMemoryCache();
-builder.Services.AddScoped<IBancoPagosAccesoService, BancoPagosAccesoService>();
 builder.Services.AddScoped<IBancoCorreoPagosJobScheduler, BancoCorreoPagosJobScheduler>();
 builder.Services.AddScoped<IEmpleadosListaSharePointRepository, EmpleadosListaSharePointRepository>();
 builder.Services.AddScoped<IEmpleadosListaSharePointService, EmpleadosListaSharePointService>();

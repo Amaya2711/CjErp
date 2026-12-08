@@ -7,8 +7,6 @@ public interface IBancoCorreoPagosRepository
     Task<BancoCorreoPagosConfigDto?> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default);
     Task GuardarConfiguracionAsync(BancoCorreoPagosConfigDto configuracion, string usuario, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<BancoCorreoReglaDto>> ObtenerReglasAsync(CancellationToken cancellationToken = default);
-    /// <summary>Clave de acceso a la pantalla: Constante Campo = clave_banco (ValorIni). Null si no esta registrada.</summary>
-    Task<string?> ObtenerClaveAccesoAsync(CancellationToken cancellationToken = default);
 
     Task<long> IniciarLogAsync(BancoCorreoPagosLogDto log, CancellationToken cancellationToken = default);
     Task FinalizarLogAsync(long id, BancoCorreoPagosLogDto log, CancellationToken cancellationToken = default);

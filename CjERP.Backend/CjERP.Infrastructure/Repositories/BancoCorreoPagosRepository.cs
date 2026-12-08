@@ -83,15 +83,6 @@ public sealed class BancoCorreoPagosRepository : IBancoCorreoPagosRepository
         return rows.AsList();
     }
 
-    public async Task<string?> ObtenerClaveAccesoAsync(CancellationToken cancellationToken = default)
-    {
-        await using var connection = _sqlCommandFactory.CreateConnection();
-        var clave = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
-            "SELECT TOP (1) ValorIni FROM dbo.Constante WHERE Campo = 'clave_banco' ORDER BY Correlativo;",
-            cancellationToken: cancellationToken));
-        return string.IsNullOrWhiteSpace(clave) ? null : clave.Trim();
-    }
-
     public async Task<long> IniciarLogAsync(BancoCorreoPagosLogDto log, CancellationToken cancellationToken = default)
     {
         await using var connection = _sqlCommandFactory.CreateConnection();

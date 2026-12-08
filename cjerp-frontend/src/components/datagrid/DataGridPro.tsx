@@ -648,7 +648,7 @@ export default function DataGridPro<T extends object>({
         {parts.length > 0 ? (
           <span style={styles.groupSummary}>
             {" "}
-            — {groupItems.map((gi, i) => `${captionOf(gi)} ${parts[i]}`).join(" · ")}
+            — {groupItems.map((gi, i) => (gi.label ? parts[i] : `${captionOf(gi)} ${parts[i]}`)).join(" · ")}
           </span>
         ) : null}
         {groupSummaryRender

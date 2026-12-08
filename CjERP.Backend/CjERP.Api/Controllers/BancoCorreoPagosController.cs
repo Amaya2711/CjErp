@@ -21,33 +21,17 @@ public sealed class BancoCorreoPagosController : ControllerBase
     private readonly IBancoCorreoPagosRepository _repository;
     private readonly IBancoCorreoPagosService _service;
     private readonly IReporteAutomaticoService _reporteAutomaticoService;
-    private readonly IBancoPagosAccesoService _acceso;
 
     public BancoCorreoPagosController(
         IBancoCorreoPagosJobScheduler scheduler,
         IBancoCorreoPagosRepository repository,
         IBancoCorreoPagosService service,
-        IReporteAutomaticoService reporteAutomaticoService,
-        IBancoPagosAccesoService acceso)
+        IReporteAutomaticoService reporteAutomaticoService)
     {
         _scheduler = scheduler;
         _repository = repository;
         _service = service;
         _reporteAutomaticoService = reporteAutomaticoService;
-        _acceso = acceso;
-    }
-
-    /// <summary>Valida la clave de la constante clave_banco y entrega el token que exigen los demas endpoints.</summary>
-    [HttpPost("validar-clave")]
-    public async Task<IActionResult> ValidarClave([FromBody] BancoPagosClaveDto? request, CancellationToken cancellationToken)
-    {
-        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
-
-        var resultado = await _acceso.ValidarClaveAsync(UsuarioActual(), request?.Clave, cancellationToken);
-        if (!resultado.Correcto)
-            return BadRequest(new { success = false, message = resultado.Mensaje });
-
-        return Ok(new { success = true, data = new { token = resultado.Token, expiraMinutos = resultado.ExpiraMinutos } });
     }
 
     [HttpGet("configuracion")]
@@ -156,27 +140,9 @@ public sealed class BancoCorreoPagosController : ControllerBase
         ?? User.Identity?.Name
         ?? "SISTEMA";
 
-    /// <summary>Acceso administrativo + token de la clave (encabezado X-Banco-Acceso). Null si todo esta en orden.</summary>
-    private async Task<IActionResult?> DenegarAsync(CancellationToken cancellationToken)
-    {
-        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
-
-        var token = Request.Headers["X-Banco-Acceso"].FirstOrDefault();
-        if (_acceso.TokenValido(UsuarioActual(), token)) return null;
-
-        return StatusCode(StatusCodes.Status403Forbidden, new
-        {
-            success = false,
-            code = "CLAVE_REQUERIDA",
-            message = "Ingrese la clave de acceso a Pagos bancarios."
-        });
-    }
-
-    private Task<bool> TieneAccesoAsync(CancellationToken cancellationToken) =>
-        _reporteAutomaticoService.UsuarioTieneAccesoAdministrativoAsync(UsuarioActual(), cancellationToken);
-}
-
-public sealed class BancoPagosClaveDto
-{
-    public string? Clave { get; set; }
+    /// <summary>Exige acceso administrativo (como los demas jobs). Null si todo esta en orden.</summary>
+    private async Task<IActionResult?> DenegarAsync(CancellationToken cancellationToken) =>
+        await _reporteAutomaticoService.UsuarioTieneAccesoAdministrativoAsync(UsuarioActual(), cancellationToken)
+            ? null
+            : Forbid();
 }

@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import AppPage from "../../../components/base/AppPage";
 import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 import {
-  ACCESO_BANCO_BLOQUEADO_EVENT,
   bancoPagosService,
   type BancoCorreoLectura,
   type BancoCorreoPagosConfig,
@@ -11,6 +10,7 @@ import {
   type BancoPago,
 } from "../../../api/bancoPagosService";
 import { getHttpErrorMessage } from "../../../utils/httpError";
+import PagosBancoResumen from "./PagosBancoResumen";
 
 /**
  * Pagos bancarios (Scotiabank, BCP) leídos del correo de Gmail por un job diario o a demanda.
@@ -18,9 +18,10 @@ import { getHttpErrorMessage } from "../../../utils/httpError";
  * Montos siempre en la moneda real del recibo: nunca se suman monedas distintas (los totales van por moneda).
  */
 
-type TabKey = "pagos" | "no-reconocidos" | "corridas";
+type TabKey = "resumen" | "pagos" | "no-reconocidos" | "corridas";
 
 const TABS: Array<{ key: TabKey; label: string }> = [
+  { key: "resumen", label: "Resumen" },
   { key: "pagos", label: "Pagos" },
   { key: "no-reconocidos", label: "No reconocidos" },
   { key: "corridas", label: "Lectura de correo" },
@@ -67,27 +68,7 @@ function daysAgo(days: number): string {
 }
 
 export default function PagosBancoPage() {
-  const [tab, setTab] = useState<TabKey>("pagos");
-  const [desbloqueado, setDesbloqueado] = useState(false);
-
-  useEffect(() => {
-    // Si el servidor deja de aceptar el token (venció o se reinició) se vuelve a pedir la clave.
-    const bloquear = () => setDesbloqueado(false);
-    window.addEventListener(ACCESO_BANCO_BLOQUEADO_EVENT, bloquear);
-    return () => {
-      window.removeEventListener(ACCESO_BANCO_BLOQUEADO_EVENT, bloquear);
-      // Al salir de la pantalla se descarta el acceso: la próxima vez se pide la clave de nuevo.
-      bancoPagosService.cerrarAcceso();
-    };
-  }, []);
-
-  if (!desbloqueado) {
-    return (
-      <AppPage title="Pagos bancarios (correo)">
-        <ClaveGate onDesbloqueado={() => setDesbloqueado(true)} />
-      </AppPage>
-    );
-  }
+  const [tab, setTab] = useState<TabKey>("resumen");
 
   return (
     <AppPage title="Pagos bancarios (correo)">
@@ -105,62 +86,11 @@ export default function PagosBancoPage() {
           </button>
         ))}
       </div>
+      {tab === "resumen" ? <PagosBancoResumen /> : null}
       {tab === "pagos" ? <PagosTab /> : null}
       {tab === "no-reconocidos" ? <NoReconocidosTab /> : null}
       {tab === "corridas" ? <CorridasTab /> : null}
     </AppPage>
-  );
-}
-
-// ---------------------------------------------------------------- Clave de acceso
-
-/** Pide la clave (Constante clave_banco). Se valida en el servidor; aquí nunca se conoce ni se guarda. */
-function ClaveGate({ onDesbloqueado }: { onDesbloqueado: () => void }) {
-  const [clave, setClave] = useState("");
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const ingresar = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!clave) {
-      setMessage("Ingrese la clave.");
-      return;
-    }
-
-    setBusy(true);
-    setMessage("");
-    try {
-      await bancoPagosService.validarClave(clave);
-      setClave("");
-      onDesbloqueado();
-    } catch (error) {
-      setClave("");
-      setMessage(getHttpErrorMessage(error, "No se pudo validar la clave."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form onSubmit={(event) => void ingresar(event)} style={styles.gate} autoComplete="off">
-      <h2 style={styles.heading}>Acceso restringido</h2>
-      <p style={styles.hint}>Ingrese la clave para ver los pagos bancarios.</p>
-      <label style={styles.label}>
-        Clave
-        <input
-          type="password"
-          value={clave}
-          onChange={(e) => setClave(e.target.value)}
-          autoFocus
-          autoComplete="new-password"
-          style={styles.input}
-        />
-      </label>
-      {message && <p role="alert" style={styles.error}>{message}</p>}
-      <button type="submit" disabled={busy} style={{ ...styles.button, marginTop: 12 }}>
-        {busy ? "Validando..." : "Ingresar"}
-      </button>
-    </form>
   );
 }
 
@@ -647,8 +577,6 @@ function CorridasTab() {
 }
 
 const styles: Record<string, CSSProperties> = {
-  gate: { maxWidth: 360, margin: "48px auto", background: "#fff", border: "1px solid #d8dee8", borderRadius: 8, padding: 24 },
-  error: { color: "#b42318", background: "#fef3f2", border: "1px solid #fecdca", borderRadius: 6, padding: 8, margin: "8px 0 0", fontSize: 13 },
   tabs: { display: "flex", gap: 4, borderBottom: "1px solid #d8dee8", marginBottom: 16 },
   tab: { background: "transparent", border: 0, borderBottom: "3px solid transparent", padding: "10px 16px", cursor: "pointer", color: "#40566d", fontSize: 14 },
   tabActive: { color: "#1f6f8b", borderBottomColor: "#1f6f8b", fontWeight: 600 },
