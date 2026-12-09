@@ -42,6 +42,8 @@ public class LogisticaDespachoLineaDto
     public string? NombreProyecto { get; set; }
     public string? NombreCliente { get; set; }
     public DateTime? FechaCreacion { get; set; }
+    public string? Solicitante { get; set; }
+    public DateTime? FechaAprobar { get; set; }
     /// <summary>true = solicitud del sistema nuevo (se puede despachar/rechazar); false = del sistema antiguo (solo lectura).</summary>
     public bool EsSistemaNuevo { get; set; }
 }

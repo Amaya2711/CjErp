@@ -219,6 +219,7 @@ export default function TabLineas({ etapa, consultar, stateKey, fotoLinea, colum
       { dataField: "nomEstado", caption: "Est. actual", width: 120, allowEditing: false },
       { dataField: "origen", caption: "Sistema", width: 80, allowEditing: false, calculateCellValue: (r) => (r.esSistemaNuevo ? "Nuevo" : "Antiguo") },
       { dataField: "fechaCreacion", caption: "Fecha", width: 100, allowEditing: false, calculateCellValue: (r) => fechaCorta(r.fechaCreacion) },
+      { dataField: "fechaAprobar", caption: "F. aprobación", width: 110, allowEditing: false, calculateCellValue: (r) => fechaCorta(r.fechaAprobar) },
     );
     // DataGridPro deja editable toda columna sin allowEditing:false: solo se editan las que la etapa declara.
     return cols.map((c) => ({ ...c, allowEditing: editables.includes(c.dataField) }));

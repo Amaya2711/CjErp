@@ -76,14 +76,20 @@ BEGIN
          pr.NombreProyecto,
          cl.NombreCliente,
          a.FechaCreacion,
+         b.FechaAprobar,                        -- fecha en que se aprobo la solicitud (sp_Logistica_Solicitud_Aprobar); NULL si no paso por aprobacion
+         sol.Nombre                             AS Solicitante,
          o.Nuevo                                AS EsSistemaNuevo
   FROM dbo.DetSolicitud b
-  OUTER APPLY (SELECT TOP (1) c.FechaCreacion
+  OUTER APPLY (SELECT TOP (1) c.FechaCreacion, c.IdSolicitante
                FROM dbo.CabSolicitud c
                WHERE c.NroSolicitud = b.NroSolicitud
                ORDER BY CASE WHEN c.IdMovimiento = 1 THEN 0 ELSE 1 END) a
   OUTER APPLY (SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CabSolicitud w WHERE w.NroSolicitud = b.NroSolicitud AND w.IdWeb = 1)
                                 THEN 1 ELSE 0 END AS bit) AS Nuevo) o
+  -- El solicitante se busca en EmpleadoCj (solicitudes del sistema nuevo) o en Empleado (sistema antiguo), igual que x Enviar (script 34).
+  OUTER APPLY (SELECT CASE WHEN o.Nuevo = 1
+                           THEN (SELECT TOP (1) ec.NombreEmpleado FROM dbo.EmpleadoCj ec WHERE ec.IdEmpleado = a.IdSolicitante)
+                           ELSE (SELECT TOP (1) ea.NombreEmpleado FROM dbo.Empleado ea WHERE ea.IdEmpleado = a.IdSolicitante) END AS Nombre) sol
   LEFT JOIN dbo.Material m  ON CAST(m.CodPap AS nvarchar(50)) = CAST(b.CodPap AS nvarchar(50))
   LEFT JOIN (SELECT TRY_CONVERT(int, c.Correlativo) AS IdEstado, MAX(c.ValorFin) AS Nombre
              FROM dbo.Constante c

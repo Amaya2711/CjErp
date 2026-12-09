@@ -40,7 +40,7 @@ export type DespachoEnvioLinea = {
 };
 
 /** Línea de x Despachar (sin los datos de envío ni de retorno). */
-export type DespachoLinea = Omit<DespachoEnvioLinea, "nroGuiaExce" | "fechaExce" | "imagenExcedente" | "agenciaRetorno" | "fechaSolicitud" | "fechaAprobar" | "fechaDespacho" | "solicitante">;
+export type DespachoLinea = Omit<DespachoEnvioLinea, "nroGuiaExce" | "fechaExce" | "imagenExcedente" | "agenciaRetorno" | "fechaSolicitud" | "fechaDespacho">;
 
 export type DespachoConsulta = {
   solicitudes?: string;
