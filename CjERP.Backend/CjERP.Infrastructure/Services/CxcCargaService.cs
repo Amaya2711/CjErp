@@ -257,6 +257,85 @@ ORDER BY FechaEmision DESC, SerieCp, NroCp DESC;";
         return rows.ToList();
     }
 
+    public async Task<List<CxcDocumentoDetalleDto>> ListarDetallePeriodoAsync(string periodo, CancellationToken cancellationToken = default)
+    {
+        var per = (periodo ?? string.Empty).Trim();
+        if (per.Length != 6 || !per.All(char.IsDigit))
+        {
+            throw new ArgumentException("El periodo debe tener el formato yyyyMM (p. ej. 202612).");
+        }
+
+        const string sql = @"
+SELECT CarSunat, Periodo, FechaEmision, FechaVencimiento, TipoCp, SerieCp, NroCp, NroDocIdentidad, RazonSocialCliente,
+       BiGravada AS Afecto, (MtoInafecto + MtoExonerado) AS Inafecto, Igv, TotalCp AS Total,
+       Moneda, TipoCambio, EstadoComprobante, ArchivoOrigen, FechaCarga
+FROM dbo.CxcDocumentos
+WHERE IdActivo = 1 AND Periodo = @Periodo
+ORDER BY FechaEmision, SerieCp, NroCp;";
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        var rows = (await connection.QueryAsync<CxcDocumentoDetalleDto>(
+            _sqlCommandFactory.Create(sql, new { Periodo = per }, CommandType.Text, cancellationToken))).ToList();
+
+        // "Otros" = diferencia hasta el total (exportacion, ISC, etc.), igual que en el resumen.
+        foreach (var r in rows)
+        {
+            r.Otros = r.Total - r.Afecto - r.Inafecto - r.Igv;
+        }
+
+        return rows;
+    }
+
+    public async Task<CxcResumenVentasDto> ObtenerResumenVentasAsync(int anio, CancellationToken cancellationToken = default)
+    {
+        if (anio < 2000 || anio > 2100)
+        {
+            throw new ArgumentException("El año no es valido.");
+        }
+
+        var prefijo = anio.ToString(CultureInfo.InvariantCulture) + "%";
+
+        // Montos en la moneda real del comprobante; no se convierte ni se mezclan monedas (regla de montos del proyecto).
+        const string sqlMeses = @"
+SELECT Periodo, ISNULL(Moneda, '') AS Moneda, COUNT(*) AS Comprobantes,
+       SUM(BiGravada) AS Afecto, SUM(MtoInafecto + MtoExonerado) AS Inafecto, SUM(Igv) AS Igv, SUM(TotalCp) AS Total
+FROM dbo.CxcDocumentos
+WHERE IdActivo = 1 AND Periodo LIKE @Prefijo
+GROUP BY Periodo, ISNULL(Moneda, '')
+ORDER BY Periodo, ISNULL(Moneda, '');";
+
+        const string sqlClientes = @"
+SELECT Periodo, ISNULL(NroDocIdentidad, '') AS NroDocIdentidad, MAX(RazonSocialCliente) AS RazonSocialCliente,
+       ISNULL(Moneda, '') AS Moneda, COUNT(*) AS Comprobantes,
+       SUM(BiGravada) AS Afecto, SUM(MtoInafecto + MtoExonerado) AS Inafecto, SUM(Igv) AS Igv, SUM(TotalCp) AS Total
+FROM dbo.CxcDocumentos
+WHERE IdActivo = 1 AND Periodo LIKE @Prefijo
+GROUP BY Periodo, ISNULL(NroDocIdentidad, ''), ISNULL(Moneda, '')
+ORDER BY Periodo, SUM(TotalCp) DESC;";
+
+        const string sqlUltima = "SELECT MAX(FechaCarga) FROM dbo.CxcDocumentos WHERE IdActivo = 1 AND Periodo LIKE @Prefijo;";
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        var parametros = new { Prefijo = prefijo };
+
+        var meses = (await connection.QueryAsync<CxcResumenVentasMesDto>(
+            _sqlCommandFactory.Create(sqlMeses, parametros, CommandType.Text, cancellationToken))).ToList();
+        var clientes = (await connection.QueryAsync<CxcResumenVentasClienteDto>(
+            _sqlCommandFactory.Create(sqlClientes, parametros, CommandType.Text, cancellationToken))).ToList();
+        var ultima = await connection.ExecuteScalarAsync<DateTime?>(
+            _sqlCommandFactory.Create(sqlUltima, parametros, CommandType.Text, cancellationToken));
+
+        // "Otros" = diferencia hasta el total, para que las columnas siempre cuadren con el total del comprobante.
+        foreach (var m in meses.Cast<CxcResumenVentasMontosDto>().Concat(clientes))
+        {
+            m.Otros = m.Total - m.Afecto - m.Inafecto - m.Igv;
+        }
+
+        return new CxcResumenVentasDto { Anio = anio, UltimaCarga = ultima, Meses = meses, Clientes = clientes };
+    }
+
     private static string NormalizarEncabezado(string value)
     {
         var sb = new StringBuilder();

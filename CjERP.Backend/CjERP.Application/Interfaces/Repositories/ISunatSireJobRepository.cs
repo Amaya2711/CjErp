@@ -1,0 +1,12 @@
+using CjERP.Application.DTOs;
+
+namespace CjERP.Application.Interfaces.Repositories;
+
+public interface ISunatSireJobRepository
+{
+    Task<SunatSireJobConfigDto?> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default);
+    Task GuardarConfiguracionAsync(SunatSireJobConfigDto configuracion, string usuario, CancellationToken cancellationToken = default);
+    Task<long> IniciarLogAsync(SunatSireJobLogDto log, CancellationToken cancellationToken = default);
+    Task FinalizarLogAsync(long id, SunatSireJobLogDto log, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<SunatSireJobLogDto>> ObtenerHistorialAsync(int top, CancellationToken cancellationToken = default);
+}

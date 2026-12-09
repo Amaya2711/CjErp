@@ -1254,6 +1254,46 @@ function getRecordNumber(row: Record<string, unknown>, ...keys: string[]): numbe
   return Number.isFinite(normalizedParsed) ? normalizedParsed : null;
 }
 
+// Misma regla que la pestaña "% Ficticio > 70" de pagos_v2: registros de Re-aprobar (6) u Hormiga (10) cuyo
+// % Ficticio (Sub Ficticio ÷ Total Visible × 100) supera el umbral. Su estado se muestra con esta etiqueta
+// y no como Re-aprobar/Hormiga.
+const UMBRAL_FICTICIO_ALTO = 70;
+const ETIQUETA_ESTADO_FICTICIO = "% FICTICIO > 70";
+
+function esFicticioAlto(row: Record<string, unknown>, estado: number, subtotal: number): boolean {
+  if (estado !== 6 && estado !== 10) return false;
+
+  const ids = new Set<number>();
+  const monedaPropia = getRecordNumber(row, "TipoMoneda", "tipoMoneda");
+  if (monedaPropia) ids.add(monedaPropia);
+  for (const lista of [
+    getRecordString(row, "MonedasPagadoOt", "monedasPagadoOt"),
+    getRecordString(row, "MonedasImportarOt", "monedasImportarOt")
+  ]) {
+    for (const parte of String(lista ?? "").split(",")) {
+      const id = Number(parte.trim());
+      if (Number.isInteger(id) && id > 0) ids.add(id);
+    }
+  }
+
+  const mixto = ids.size > 1;
+  const subtotalSoles = getRecordNumber(row, "SubtotalSoles", "subtotalSoles");
+  const sub = mixto
+    ? (getRecordNumber(
+        row,
+        "TotalpagadoConvertidoSoles",
+        "totalpagadoConvertidoSoles",
+        "TotalPagadoConvertidoSoles",
+        "totalPagadoConvertidoSoles"
+      ) ?? 0) + (subtotalSoles ?? subtotal)
+    : (getRecordNumber(row, "TotalSubtotalPorMoneda", "totalSubtotalPorMoneda") ?? 0) + subtotal;
+  const visible = mixto
+    ? getRecordNumber(row, "TotalMontoVisibleSoles", "totalMontoVisibleSoles") ?? 0
+    : getRecordNumber(row, "TotalMontoVisiblePorMoneda", "totalMontoVisiblePorMoneda") ?? 0;
+
+  return visible > 0 && (sub / visible) * 100 > UMBRAL_FICTICIO_ALTO;
+}
+
 function mapPlanillaConsultaRowToGastoDto(row: Record<string, unknown>, index: number): GastoDto {
   const subtotal = getRecordNumber(row, "Subtotal", "subtotal", "Subtotalb", "subtotalb") ?? undefined;
   const total = getRecordNumber(row, "Total", "total", "Totalb", "totalb", "TotalPagar", "totalPagar") ?? undefined;
@@ -1385,17 +1425,19 @@ function mapPlanillaConsultaRowToGastoDto(row: Record<string, unknown>, index: n
     idUsuarioFactura: getRecordNumber(row, "IdUsuarioFactura", "idUsuarioFactura"),
     estado: getRecordNumber(row, "Estado", "estado") ?? 0,
     idOc: getRecordString(row, "IdOc", "IdOC", "Idoc", "idOc"),
-    estadoLabel: getRecordString(
-      row,
-      "EstadoNombre",
-      "estadoNombre",
-      "NombreEstado",
-      "nombreEstado",
-      "DescEstado",
-      "descEstado",
-      "DescripcionEstado",
-      "descripcionEstado"
-    ),
+    estadoLabel: esFicticioAlto(row, getRecordNumber(row, "Estado", "estado") ?? 0, subtotal ?? 0)
+      ? ETIQUETA_ESTADO_FICTICIO
+      : getRecordString(
+          row,
+          "EstadoNombre",
+          "estadoNombre",
+          "NombreEstado",
+          "nombreEstado",
+          "DescEstado",
+          "descEstado",
+          "DescripcionEstado",
+          "descripcionEstado"
+        ),
   };
 }
 

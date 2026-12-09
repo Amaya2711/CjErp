@@ -95,6 +95,7 @@ const MantenimientoEmpleadoFichaPage = lazy(() => import("../../features/manteni
 const MantenimientoResponsablePage = lazy(() => import("../../features/mantenimiento/responsable"));
 const RptWupPage = lazy(() => import("../../features/mantenimiento/sistemas/rptwup"));
 const RptWupV1Page = lazy(() => import("../../features/mantenimiento/sistemas/rptwup_v1"));
+const RptSunatPage = lazy(() => import("../../features/mantenimiento/sistemas/rptsunat"));
 const RptWupGerencialPage = lazy(() => import("../../features/mantenimiento/sistemas/rptwupgerencial"));
 const RptBoletaPage = lazy(() => import("../../features/mantenimiento/sistemas/rptboleta"));
 const IndicadoresGerencialesPage = lazy(() => import("../../features/inicio/indicadoresgerenciales"));
@@ -250,6 +251,7 @@ export default function AppRouter() {
             <Route path="/mantenimiento/mantenimiento" element={<MantenimientoPage />} />
             <Route path="/mantenimiento/sistemas/rptwup" element={<RptWupPage />} />
             <Route path="/mantenimiento/sistemas/rptwup_v1" element={<RptWupV1Page />} />
+            <Route path="/mantenimiento/sistemas/rptsunat" element={<RptSunatPage />} />
             <Route path="/mantenimiento/sistemas/rptwupgerencial" element={<RptWupGerencialPage />} />
             <Route path="/mantenimiento/sistemas/rptboleta" element={<RptBoletaPage />} />
 

@@ -267,6 +267,12 @@ builder.Services.AddScoped<IMigracionImportService, MigracionImportService>();
 builder.Services.AddScoped<IMigracionImportProcesarNewService, MigracionImportProcesarNewService>();
 builder.Services.AddScoped<IVentasSunatService, VentasSunatService>();
 builder.Services.AddScoped<ICxcCargaService, CxcCargaService>();
+// API SIRE de SUNAT (ventas): credenciales solo por user-secrets / variables Sunat__* (nunca en appsettings).
+builder.Services.Configure<SunatSireSettings>(builder.Configuration.GetSection("Sunat"));
+builder.Services.AddHttpClient<ISunatSireClient, CjERP.Infrastructure.Services.Sunat.SunatSireClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(120);
+});
 builder.Services.AddScoped<ICxcDetraccionesService, CxcDetraccionesService>();
 builder.Services.AddHttpClient<IConciliacionBcpService, ConciliacionBcpService>(client =>
 {
@@ -319,6 +325,9 @@ builder.Services.AddScoped<IBancoCorreoPagosJobScheduler, BancoCorreoPagosJobSch
 builder.Services.AddScoped<IEmpleadosListaSharePointRepository, EmpleadosListaSharePointRepository>();
 builder.Services.AddScoped<IEmpleadosListaSharePointService, EmpleadosListaSharePointService>();
 builder.Services.AddScoped<IEmpleadosListaSharePointJobScheduler, EmpleadosListaSharePointJobScheduler>();
+builder.Services.AddScoped<ISunatSireJobRepository, SunatSireJobRepository>();
+builder.Services.AddScoped<ISunatSireJobService, SunatSireJobService>();
+builder.Services.AddScoped<ISunatSireJobScheduler, SunatSireJobScheduler>();
 builder.Services.AddScoped<IWhatsappInboundService, WhatsappInboundService>();
 builder.Services.AddScoped<IArrendamientosService, ArrendamientosService>();
 builder.Services.AddHttpClient<IMetaWhatsAppService, MetaWhatsAppService>(client =>
@@ -581,6 +590,15 @@ app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
     catch (Exception ex)
     {
         app.Logger.LogWarning(ex, "No se pudo programar el job de empleados (EMPLEADOS_LISTA_SHAREPOINT).");
+    }
+    try
+    {
+        // Nace inactivo: solo se programa si un administrador lo activo desde /mantenimiento/sistemas/rptsunat.
+        await scope.ServiceProvider.GetRequiredService<ISunatSireJobScheduler>().ReprogramarAsync();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "No se pudo programar el job SIRE de SUNAT (SUNAT_SIRE_VENTAS).");
     }
     try
     {

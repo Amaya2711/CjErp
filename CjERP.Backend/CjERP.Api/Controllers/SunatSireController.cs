@@ -1,0 +1,206 @@
+using System.Security.Claims;
+using System.Text.RegularExpressions;
+using CjERP.Api.Services;
+using CjERP.Application.DTOs;
+using CjERP.Application.Interfaces.Repositories;
+using CjERP.Application.Interfaces.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CjERP.Api.Controllers;
+
+/// <summary>
+/// API SIRE de SUNAT (ventas / RVIE): job diario que descarga y graba en CxcDocumentos, ejecución manual, historial y una
+/// prueba que solo ANALIZA (no graba). Acceso administrativo como los demás jobs.
+/// </summary>
+[ApiController]
+[Route("api/admin/sunat-sire")]
+[Authorize]
+public sealed class SunatSireController : ControllerBase
+{
+    private readonly ISunatSireClient _sire;
+    private readonly ICxcCargaService _cxcCarga;
+    private readonly ISunatSireJobScheduler _scheduler;
+    private readonly ISunatSireJobRepository _repository;
+    private readonly IReporteAutomaticoService _reporteAutomaticoService;
+    private readonly ILogger<SunatSireController> _logger;
+
+    public SunatSireController(
+        ISunatSireClient sire,
+        ICxcCargaService cxcCarga,
+        ISunatSireJobScheduler scheduler,
+        ISunatSireJobRepository repository,
+        IReporteAutomaticoService reporteAutomaticoService,
+        ILogger<SunatSireController> logger)
+    {
+        _sire = sire;
+        _cxcCarga = cxcCarga;
+        _scheduler = scheduler;
+        _repository = repository;
+        _reporteAutomaticoService = reporteAutomaticoService;
+        _logger = logger;
+    }
+
+    [HttpGet("configuracion")]
+    public async Task<IActionResult> ObtenerConfiguracion(CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        return Ok(new { success = true, data = await _scheduler.ObtenerConfiguracionAsync(cancellationToken) });
+    }
+
+    [HttpPut("configuracion")]
+    public async Task<IActionResult> ActualizarConfiguracion([FromBody] SunatSireJobConfigUpdateDto request, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        try
+        {
+            await _scheduler.ActualizarConfiguracionAsync(request, UsuarioActual(), cancellationToken);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+
+        return Ok(new { success = true, message = "Configuracion actualizada." });
+    }
+
+    /// <summary>Encola la descarga real (graba). Periodo opcional yyyyMM; vacío = actual (y el anterior los primeros días del mes).</summary>
+    [HttpPost("ejecutar")]
+    public async Task<IActionResult> Ejecutar([FromBody] SunatSireJobEjecutarDto? request, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        var periodo = string.IsNullOrWhiteSpace(request?.Periodo) ? null : request!.Periodo!.Trim();
+        if (periodo is not null && !PeriodoValido(periodo))
+        {
+            return BadRequest(new { success = false, message = "El periodo debe tener el formato yyyyMM (p. ej. 202612)." });
+        }
+
+        var jobId = _scheduler.EncolarEjecucionManual(UsuarioActual(), periodo);
+        return Accepted(new { success = true, accepted = true, jobId, message = "La descarga SIRE fue programada correctamente." });
+    }
+
+    [HttpGet("historial")]
+    public async Task<IActionResult> Historial([FromQuery] int top = 100, CancellationToken cancellationToken = default)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        return Ok(new { success = true, data = await _repository.ObtenerHistorialAsync(top, cancellationToken) });
+    }
+
+    /// <summary>Comprobantes de un periodo ya cargados en el ERP, con montos, para cotejarlos contra el SIRE. Solo lectura.</summary>
+    [HttpGet("documentos-periodo")]
+    public async Task<IActionResult> DocumentosPeriodo([FromQuery] string periodo, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+
+        try
+        {
+            return Ok(new { success = true, data = await _cxcCarga.ListarDetallePeriodoAsync(periodo, cancellationToken) });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
+        {
+            return StatusCode(500, new { success = false, message = "Falta la tabla dbo.CxcDocumentos (script Database/Finanzas/08)." });
+        }
+    }
+
+    /// <summary>
+    /// Descarga el TXT del RVIE (propuesta) de un periodo tal como lo entrega SUNAT, SIN grabar nada, para cotejarlo a mano
+    /// contra el SIRE. Se entrega en UTF-8 con BOM para que Excel respete las tildes.
+    /// </summary>
+    [HttpGet("descargar-propuesta")]
+    public async Task<IActionResult> DescargarPropuesta([FromQuery] string periodo, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+
+        try
+        {
+            var archivo = await _sire.DescargarPropuestaVentasAsync(periodo?.Trim() ?? string.Empty, cancellationToken);
+            var texto = System.Text.Encoding.UTF8.GetBytes(archivo.Contenido);
+            var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(texto).ToArray();
+            return File(bytes, "text/plain; charset=utf-8", string.IsNullOrWhiteSpace(archivo.NombreArchivo) ? $"SIRE_{archivo.Periodo}.txt" : archivo.NombreArchivo);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeoutException)
+        {
+            _logger.LogWarning("Descarga de propuesta SIRE fallo: {Mensaje}", ex.Message);
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+    }
+
+    /// <summary>Resumen de ventas del año (por mes y por cliente, separado por moneda) calculado sobre CxcDocumentos. Solo lectura.</summary>
+    [HttpGet("resumen-ventas")]
+    public async Task<IActionResult> ResumenVentas([FromQuery] int? anio, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+
+        try
+        {
+            var data = await _cxcCarga.ObtenerResumenVentasAsync(anio ?? DateTime.Now.Year, cancellationToken);
+            return Ok(new { success = true, data });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
+        {
+            return StatusCode(500, new { success = false, message = "Falta la tabla dbo.CxcDocumentos (script Database/Finanzas/08)." });
+        }
+    }
+
+    /// <summary>Prueba: descarga la propuesta del periodo y la ANALIZA con la carga SIRE (SoloAnalizar = true): no graba nada.</summary>
+    [HttpPost("probar-ventas")]
+    public async Task<IActionResult> ProbarVentas([FromBody] SunatSireProbarRequestDto request, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+
+        try
+        {
+            var archivo = await _sire.DescargarPropuestaVentasAsync(request.Periodo?.Trim() ?? string.Empty, cancellationToken);
+            var analisis = await _cxcCarga.CargarSireAsync(new CxcCargaSireRequestDto
+            {
+                NombreArchivo = $"SIRE_API_{archivo.Periodo}_{archivo.NumTicket}.txt",
+                Contenido = archivo.Contenido,
+                SoloAnalizar = true
+            }, UsuarioActual(), cancellationToken);
+
+            return Ok(new
+            {
+                success = true,
+                message = "Prueba correcta. No se grabo nada (solo analisis).",
+                data = new
+                {
+                    archivo.Periodo,
+                    archivo.NumTicket,
+                    archivo.NombreArchivo,
+                    analisis.TotalFilas,
+                    analisis.Nuevos,
+                    analisis.YaExisten,
+                    analisis.RepetidosEnArchivo,
+                    analisis.Invalidos,
+                    muestra = analisis.Filas.Take(5),
+                    // Listado compacto completo (CAR SUNAT;total;moneda) para comparar contra un archivo bajado a mano del portal.
+                    claves = analisis.Filas.Select(f => $"{f.CarSunat};{f.TotalCp.ToString(System.Globalization.CultureInfo.InvariantCulture)};{f.Moneda}")
+                }
+            });
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeoutException)
+        {
+            _logger.LogWarning("Prueba SIRE ventas fallo: {Mensaje}", ex.Message);
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+    }
+
+    private static bool PeriodoValido(string periodo) => Regex.IsMatch(periodo, @"^\d{4}(0[1-9]|1[0-2])$");
+
+    private string UsuarioActual() =>
+        User.FindFirstValue("IdUsuario")
+        ?? User.FindFirstValue(ClaimTypes.Name)
+        ?? User.Identity?.Name
+        ?? "SISTEMA";
+
+    private Task<bool> TieneAccesoAsync(CancellationToken cancellationToken) =>
+        _reporteAutomaticoService.UsuarioTieneAccesoAdministrativoAsync(UsuarioActual(), cancellationToken);
+}
