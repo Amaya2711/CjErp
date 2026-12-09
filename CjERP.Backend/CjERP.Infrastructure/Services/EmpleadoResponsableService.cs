@@ -1,9 +1,11 @@
 using System.Data;
+using System.Globalization;
 using System.Text;
 using CjERP.Application.DTOs;
 using CjERP.Application.Interfaces.Services;
 using CjERP.Infrastructure.Persistence.Sql;
 using Dapper;
+using Microsoft.Extensions.Logging;
 
 namespace CjERP.Infrastructure.Services;
 
@@ -13,10 +15,17 @@ public sealed class EmpleadoResponsableService : IEmpleadoResponsableService
     private const string InsertarSp = "dbo.sp_EmpleadoResponsable_Insertar";
     private const string ActualizarSp = "dbo.sp_EmpleadoResponsable_Actualizar";
     private readonly ISqlCommandFactory _sqlCommandFactory;
+    private readonly IAuditoriaCambiosService _auditoriaCambiosService;
+    private readonly ILogger<EmpleadoResponsableService> _logger;
 
-    public EmpleadoResponsableService(ISqlCommandFactory sqlCommandFactory)
+    public EmpleadoResponsableService(
+        ISqlCommandFactory sqlCommandFactory,
+        IAuditoriaCambiosService auditoriaCambiosService,
+        ILogger<EmpleadoResponsableService> logger)
     {
         _sqlCommandFactory = sqlCommandFactory;
+        _auditoriaCambiosService = auditoriaCambiosService;
+        _logger = logger;
     }
 
     public async Task<IReadOnlyList<EmpleadoResponsableBuscarDto>> BuscarAsync(
@@ -94,7 +103,126 @@ public sealed class EmpleadoResponsableService : IEmpleadoResponsableService
         EmpleadoResponsableInsertarRequestDto request,
         CancellationToken cancellationToken = default)
     {
+        // Valores previos (solo para auditar los UPDATE; los INSERT no se registran).
+        EstadoResponsable? anterior = null;
+        try
+        {
+            anterior = await ObtenerEstadoAsync(request, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "No se pudo leer el estado previo del responsable {IdEmpleado} para auditoría.", request.IdEmpleado);
+        }
+
         await EjecutarAsync(ActualizarSp, request, cancellationToken);
+
+        if (anterior is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var cambios = ConstruirCambios(anterior, request).ToList();
+            if (cambios.Count > 0)
+            {
+                await _auditoriaCambiosService.RegistrarLoteAsync(cambios, cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            // La actualización ya se grabó: un fallo de auditoría no debe revertirla ni mostrarse como error de guardado.
+            _logger.LogError(ex, "No se pudo registrar la auditoría del responsable {IdEmpleado}.", request.IdEmpleado);
+        }
+    }
+
+    private async Task<EstadoResponsable?> ObtenerEstadoAsync(
+        EmpleadoResponsableInsertarRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        if (request.IdEmpleado.GetValueOrDefault() <= 0)
+        {
+            return null;
+        }
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        return await connection.QueryFirstOrDefaultAsync<EstadoResponsable>(
+            _sqlCommandFactory.Create(
+                """
+                SELECT TOP 1
+                    LTRIM(RTRIM(ISNULL(E.NombreEmpleado, ''))) AS NombreEmpleado,
+                    LTRIM(RTRIM(ISNULL(E.NroDocumento, ''))) AS NroDocumento,
+                    CE.IdBanco AS IdBanco,
+                    LTRIM(RTRIM(ISNULL(CE.Cuenta, ''))) AS Cuenta,
+                    LTRIM(RTRIM(ISNULL(CE.CuentaInter, ''))) AS CuentaInter,
+                    LTRIM(RTRIM(ISNULL(CE.NombreCta, ''))) AS NombreCta
+                FROM dbo.Empleado E
+                LEFT JOIN dbo.CuentaEmpleado CE
+                    ON CE.IdEmpleado = E.IdEmpleado
+                   AND CE.IdCargo = 10
+                   AND ISNULL(CE.IdBanco, 0) = @IdBancoActual
+                   AND UPPER(LTRIM(RTRIM(ISNULL(CE.NombreCta, '')))) = UPPER(@NombreCtaActual)
+                   AND (@CuentaActual = '' OR LTRIM(RTRIM(ISNULL(CE.Cuenta, ''))) = @CuentaActual)
+                WHERE E.IdEmpleado = @IdEmpleado AND E.IdCargo = 10;
+                """,
+                new
+                {
+                    IdEmpleado = request.IdEmpleado ?? 0,
+                    IdBancoActual = request.IdBancoActual ?? 0,
+                    NombreCtaActual = request.NombreCtaActual?.Trim() ?? string.Empty,
+                    CuentaActual = request.CuentaActual?.Trim() ?? string.Empty,
+                },
+                CommandType.Text,
+                cancellationToken));
+    }
+
+    private static IEnumerable<AuditoriaCambioDto> ConstruirCambios(
+        EstadoResponsable anterior,
+        EmpleadoResponsableInsertarRequestDto request)
+    {
+        var nuevoNombre = (request.Nombre ?? string.Empty).Trim().ToUpperInvariant();
+        var nuevoBanco = int.TryParse(request.IdBanco?.Trim(), out var idBanco) ? idBanco : 0;
+        var candidatos = new (string Seccion, string Campo, string? Antes, string? Despues)[]
+        {
+            ("Datos", "Nombre", anterior.NombreEmpleado, nuevoNombre),
+            ("Datos", "Nro. documento", anterior.NroDocumento, (request.NroDocumento ?? string.Empty).Trim()),
+            ("Cuenta", "Banco", (anterior.IdBanco ?? 0).ToString(), nuevoBanco.ToString()),
+            ("Cuenta", "Cuenta", anterior.Cuenta, (request.Cuenta ?? string.Empty).Trim()),
+            ("Cuenta", "Cuenta interbancaria", anterior.CuentaInter, (request.CuentaInter ?? string.Empty).Trim()),
+            ("Cuenta", "Tipo de cuenta", anterior.NombreCta.ToUpperInvariant(), (request.NombreCta ?? request.TipoCuenta ?? string.Empty).Trim().ToUpperInvariant()),
+        };
+
+        foreach (var (seccion, campo, antes, despues) in candidatos)
+        {
+            if (string.Equals(antes ?? string.Empty, despues ?? string.Empty, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            yield return new AuditoriaCambioDto
+            {
+                Modulo = "Mantenimiento",
+                Entidad = "Responsable",
+                IdRegistro = (request.IdEmpleado ?? 0).ToString(CultureInfo.InvariantCulture),
+                Accion = "UPDATE",
+                Seccion = seccion,
+                Campo = campo,
+                ValorAnterior = string.IsNullOrEmpty(antes) ? null : antes,
+                ValorNuevo = string.IsNullOrEmpty(despues) ? null : despues,
+                UsuarioAccion = string.IsNullOrWhiteSpace(request.UsuarioAccion) ? "sistema" : request.UsuarioAccion!,
+                Observacion = "Actualización de responsable."
+            };
+        }
+    }
+
+    private sealed class EstadoResponsable
+    {
+        public string NombreEmpleado { get; set; } = string.Empty;
+        public string NroDocumento { get; set; } = string.Empty;
+        public int? IdBanco { get; set; }
+        public string Cuenta { get; set; } = string.Empty;
+        public string CuentaInter { get; set; } = string.Empty;
+        public string NombreCta { get; set; } = string.Empty;
     }
 
     private async Task EjecutarAsync(
