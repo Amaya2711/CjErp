@@ -44,6 +44,7 @@ import {
 } from "../../seguridad/services/seguridadPermisosAccionesService";
 import GastosPage, { type GastoEditorRequest } from "./gastos";
 import PagoSumaResponsable from "./PagoSumaResponsable";
+import AprobarOcPopup from "./AprobarOcPopup";
 import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 
@@ -1514,6 +1515,7 @@ export default function PagosV2Page() {
   const [message, setMessage] = useState<string>("");
   const [gastoEditorRequest, setGastoEditorRequest] = useState<GastoEditorRequest | null>(null);
   const [rechazoModal, setRechazoModal] = useState<RechazoModalState | null>(null);
+  const [aprobarOcId, setAprobarOcId] = useState<number | null>(null);
   const [observacionModal, setObservacionModal] = useState<ObservacionModalState | null>(null);
   // Columna "Cambiar estado": estados de Constante 'estado' (Correlativo = código, ValorIni = nombre) y
   // empleados autorizados de Constante PERMISO_ESTADO (ValorIni = código de empleado).
@@ -4489,6 +4491,24 @@ export default function PagosV2Page() {
         const code = row.estadoOcSemaforo?.trim().toUpperCase() ?? "";
         return (code === "P" ? "-" : code) || "-";
       },
+      // Estado OC 1/2/3 = falta aprobar (1ra/2da/3ra validación): clic abre el popup para aprobar esa OC.
+      cellRender: (value, row) => {
+        const code = row.estadoOcSemaforo?.trim().toUpperCase() ?? "";
+        const idOc = Number(String(row.idOc ?? "").trim());
+        if (!["1", "2", "3"].includes(code) || !Number.isFinite(idOc) || idOc <= 0) return String(value);
+        return (
+          <span
+            title={`OC ${idOc} pendiente de aprobación. Clic para aprobar`}
+            style={{ display: "block", width: "100%", cursor: "pointer", textDecoration: "underline" }}
+            onClick={(event) => {
+              event.stopPropagation();
+              setAprobarOcId(idOc);
+            }}
+          >
+            {String(value)}
+          </span>
+        );
+      },
       cellStyle: (_v, row) => {
         const code = row.estadoOcSemaforo?.trim().toUpperCase() ?? "";
         const color = COLORES_ESTADO_OC[code];
@@ -6327,6 +6347,17 @@ export default function PagosV2Page() {
             onEditorUpdated={() => {
               reloadAfterMutation();
               setMessage("Gasto actualizado correctamente.");
+            }}
+          />
+        ) : null}
+        {aprobarOcId !== null ? (
+          <AprobarOcPopup
+            idOc={aprobarOcId}
+            onClose={() => setAprobarOcId(null)}
+            onApproved={(mensaje) => {
+              setAprobarOcId(null);
+              reloadAfterMutation();
+              setMessage(mensaje);
             }}
           />
         ) : null}
