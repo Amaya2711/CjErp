@@ -325,12 +325,17 @@ BEGIN
       BEGIN
         -- Sistema antiguo: las colas de MaterialStock son las del VB (no estan en el libro). Mismo efecto que el VB (enviado +, despachado -);
         -- la diferencia vuelve a Disponible (decision 2026-11-26), que es compartido y el trigger copia al libro.
+        -- Si el material no tiene fila en MaterialStock (nunca tuvo stock en el sistema antiguo) se crea en cero (decision 2026-12-09)
+        -- y luego se aplica el movimiento; Despachado puede quedar negativo, como ya admite este flujo.
+        IF NOT EXISTS (SELECT 1 FROM dbo.MaterialStock WITH (UPDLOCK, HOLDLOCK) WHERE CAST(CodPap AS nvarchar(50)) = @cod)
+          INSERT INTO dbo.MaterialStock (CodPap, Stock, Bloqueado, Disponible, Despachado, Enviado)
+          VALUES (@cod, 0, 0, 0, 0, 0);
+
         UPDATE dbo.MaterialStock
            SET Despachado = ISNULL(Despachado, 0) - @conf - @dif,
                Enviado    = ISNULL(Enviado, 0) + @conf,
                Disponible = ISNULL(Disponible, 0) + @dif
-         WHERE CodPap = @cod;
-        IF @@ROWCOUNT = 0 THROW 51413, 'El material no tiene fila en MaterialStock; no se puede mover su stock.', 1;
+         WHERE CAST(CodPap AS nvarchar(50)) = @cod;
         SET @i += 1;
         CONTINUE;
       END;
@@ -488,11 +493,14 @@ BEGIN
       IF @esNuevo = 0
       BEGIN
         -- Sistema antiguo: Despachado -> Disponible en MaterialStock (el VB no movia stock al rechazar; aqui se devuelve, como el modelo nuevo).
+        IF NOT EXISTS (SELECT 1 FROM dbo.MaterialStock WITH (UPDLOCK, HOLDLOCK) WHERE CAST(CodPap AS nvarchar(50)) = @cod)
+          INSERT INTO dbo.MaterialStock (CodPap, Stock, Bloqueado, Disponible, Despachado, Enviado)
+          VALUES (@cod, 0, 0, 0, 0, 0);
+
         UPDATE dbo.MaterialStock
            SET Despachado = ISNULL(Despachado, 0) - @cant,
                Disponible = ISNULL(Disponible, 0) + @cant
-         WHERE CodPap = @cod;
-        IF @@ROWCOUNT = 0 THROW 51426, 'El material no tiene fila en MaterialStock; no se puede mover su stock.', 1;
+         WHERE CAST(CodPap AS nvarchar(50)) = @cod;
         SET @i += 1;
         CONTINUE;
       END;
