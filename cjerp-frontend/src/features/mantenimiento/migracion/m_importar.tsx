@@ -779,7 +779,7 @@ export default function MImportarPage() {
       setUpdateResultTab("resumen");
       setApplyMessage(
         mode === "migrar"
-          ? `Store de INSERT ejecutado: ${result.filasInsertadas} filas insertadas y ${result.operacionesCjNuevas} operaciones nuevas.`
+          ? `Store de INSERT ejecutado: ${result.filasStaging ?? 0} filas procesadas, ${result.filasInsertadas} insertadas, ${result.filasActualizadas ?? 0} ya existían (actualizadas) y ${result.operacionesCjNuevas} operaciones nuevas.`
           : `Store de UPDATE ejecutado: ${result.filasActualizadas} filas actualizadas, ${result.filasNoEncontradas} no encontradas y ${result.operacionesCjNuevas} operaciones nuevas.`
       );
     } catch (error) {
