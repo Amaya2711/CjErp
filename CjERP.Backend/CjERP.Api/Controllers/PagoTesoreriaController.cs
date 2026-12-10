@@ -1,3 +1,4 @@
+using Hangfire;
 using System.Security.Claims;
 using CjERP.Application.DTOs;
 using CjERP.Application.Interfaces.Services;
@@ -9,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CjERP.Api.Controllers;
 
 [ApiController, Authorize, Route("api/tesoreria/pagos")]
-public sealed class PagoTesoreriaController(PagoTesoreriaService service, ISegMenuService menus, IMemoryCache cache, ILogger<PagoTesoreriaController> logger, IHttpClientFactory httpClients) : ControllerBase
+public sealed class PagoTesoreriaController(PagoTesoreriaService service, ISegMenuService menus, IMemoryCache cache, ILogger<PagoTesoreriaController> logger, IHttpClientFactory httpClients, IBackgroundJobClient jobs) : ControllerBase
 {
     private const string GestorArchivoUrl = "https://www.elnk.uno/cjmultimedia/mgr001.php";
     private async Task<bool> PuedeAsync()
@@ -168,7 +169,12 @@ public sealed class PagoTesoreriaController(PagoTesoreriaService service, ISegMe
         if (!await PuedeAsync()) return SinAcceso();
         var usuario = User.FindFirstValue("Usuario") ?? User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue("IdUsuario");
         if (string.IsNullOrWhiteSpace(usuario)) return Unauthorized();
-        try { return Ok(new { procesados = await service.PagarAsync(request, usuario, ct) }); }
+        try
+        {
+            var procesados = await service.PagarAsync(request, usuario, ct);
+            AvisarPagoPorWhatsapp(request.Items.Select(i => i.Correlativo));
+            return Ok(new { procesados });
+        }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -178,13 +184,29 @@ public sealed class PagoTesoreriaController(PagoTesoreriaService service, ISegMe
         }
     }
 
+    /// <summary>Encola el aviso de WhatsApp (plantilla de Meta). Un fallo al encolar no afecta al pago ya confirmado.</summary>
+    private void AvisarPagoPorWhatsapp(IEnumerable<int> correlativos)
+    {
+        try
+        {
+            var ids = correlativos.Distinct().ToArray();
+            if (ids.Length > 0) jobs.Enqueue<CjERP.Api.Jobs.PagoWhatsappAvisoJob>(j => j.EnviarAsync(ids));
+        }
+        catch (Exception ex) { logger.LogError(ex, "No se pudo encolar el aviso de pago por WhatsApp."); }
+    }
+
     [HttpPost("grabar")]
     public async Task<IActionResult> Grabar(PagoTesoreriaGrabarDto request, CancellationToken ct)
     {
         if (!await PuedeAsync()) return SinAcceso();
         var usuario = User.FindFirstValue("Usuario") ?? User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue("IdUsuario");
         if (string.IsNullOrWhiteSpace(usuario)) return Unauthorized();
-        try { return Ok(new { procesados = await service.GrabarAsync(request, usuario, ct) }); }
+        try
+        {
+            var procesados = await service.GrabarAsync(request, usuario, ct);
+            AvisarPagoPorWhatsapp(request.Items.Select(i => i.Correlativo));
+            return Ok(new { procesados });
+        }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogError(ex, "Error grabando datos de pago"); return StatusCode(500, new { message = "No se pudo grabar la información del pago." }); }
     }

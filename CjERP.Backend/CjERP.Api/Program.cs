@@ -335,6 +335,8 @@ builder.Services.AddHttpClient<IMetaWhatsAppService, MetaWhatsAppService>(client
     client.BaseAddress = new Uri("https://graph.facebook.com/");
     client.Timeout = TimeSpan.FromSeconds(60);
 });
+builder.Services.AddScoped<IPagoWhatsappAvisoService, PagoWhatsappAvisoService>();
+builder.Services.AddScoped<CjERP.Api.Jobs.PagoWhatsappAvisoJob>();
 builder.Services.AddSingleton<IReporteWhatsappRuntimeMonitor, ReporteWhatsappRuntimeMonitor>();
 // Fase 1.2 (docs/AI_COPILOT_IMPLEMENTATION_PLAN.md): IaChatService ya no habla HTTP directamente
 // con OpenAI/Anthropic; delega en estos dos providers y en el planner de GASTOS. Cada provider

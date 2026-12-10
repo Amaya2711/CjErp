@@ -34,7 +34,7 @@ import type {
   PlanillaConsultaParametro,
 } from "../../../models/planillaConsulta";
 import { getHttpErrorMessage } from "../../../utils/httpError";
-import { getAuthUser, hasFullPageActionAccess } from "../../../utils/authStorage";
+import { getAuthUser, hasFullPagosV2Access } from "../../../utils/authStorage";
 import { type OrdenCompraConsumoDto } from "../../../api/ordenCompraService";
 import { obtenerCatalogosPago } from "../../../api/pagoTesoreriaService";
 import { listarSolicitanteOptions } from "../../../api/solicitanteService";
@@ -49,10 +49,12 @@ import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 
 // "ficticio": registros de Re-aprobar/Hormiga con % Ficticio mayor a UMBRAL_FICTICIO_ALTO.
-type PagoTabKey = "aprobar" | "reaprobar" | "hormiga" | "observadas" | "resumen" | "ficticio";
+// "ocpendiente": registros de Re-aprobar/Hormiga (cualquier % Ficticio) cuya OC aún no está aprobada del todo
+// (Estado OC 1 o 2). Esos registros se muestran solo en esa pestaña y no en Re-aprobar, Hormiga ni % Ficticio.
+type PagoTabKey = "aprobar" | "reaprobar" | "hormiga" | "observadas" | "resumen" | "ficticio" | "ocpendiente";
 type DetailTabKey = "orden" | "resumen" | "suma-resp" | "con-pagado" | "historial" | "historial-oc";
 
-type PagoEstado = Exclude<PagoTabKey, "resumen" | "ficticio">;
+type PagoEstado = Exclude<PagoTabKey, "resumen" | "ficticio" | "ocpendiente">;
 
 type PagoRow = {
   id: number;
@@ -230,7 +232,7 @@ type ResumenOtDetalle = {
   porcentajeOcAdelanto: number;
 };
 
-const TAB_ORDER: PagoTabKey[] = ["aprobar", "reaprobar", "ficticio", "hormiga", "observadas", "resumen"];
+const TAB_ORDER: PagoTabKey[] = ["aprobar", "reaprobar", "ficticio", "ocpendiente", "hormiga", "observadas", "resumen"];
 
 // La pestaña "% Ficticio" solo reúne Re-aprobar (6) y Hormiga (10); Aprobar y Observadas no se consideran.
 const ESTADOS_BANDEJAS = "6,10";
@@ -238,6 +240,15 @@ const ESTADOS_CON_CORTE_FICTICIO = ["6", "10"];
 const tabTieneCorteFicticio = (tab: PagoTabKey) => tab === "reaprobar" || tab === "hormiga";
 // La pestaña "Alto % Ficticio" muestra los registros cuyo % Ficticio supera este valor.
 const UMBRAL_FICTICIO_ALTO = 70;
+// Pestañas que mezclan Re-aprobar (6) y Hormiga (10): consultan ESTADOS_BANDEJAS y se agrupan por bandeja.
+const tabMixta = (tab: PagoTabKey) => tab === "ficticio" || tab === "ocpendiente";
+// Estado OC (semáforo) 1 y 2 = falta la 1ra/2da validación. A = aprobada del todo; 3 = en 3ra validación (queda fuera);
+// R = rechazada y P = sin OC no entran.
+const OC_SEMAFOROS_PENDIENTES = ["1", "2"];
+// Entran a "OC por aprobar" solo los registros con OC pendiente de 1ra/2da validación. Los sin OC (P, vacío, S/O)
+// no entran: se quedan en su propia pestaña (Re-aprobar, Hormiga, % Ficticio).
+const ocPendienteDeAprobar = (row: PagoRow) =>
+  OC_SEMAFOROS_PENDIENTES.includes(row.estadoOcSemaforo?.trim().toUpperCase() ?? "");
 
 function createEmptyRowsByTab(): Record<PagoTabKey, PagoRow[]> {
   return {
@@ -247,6 +258,7 @@ function createEmptyRowsByTab(): Record<PagoTabKey, PagoRow[]> {
     observadas: [],
     resumen: [],
     ficticio: [],
+    ocpendiente: [],
   };
 }
 
@@ -262,6 +274,7 @@ function groupRowsByEstado(rows: PagoRow[]): Record<PagoTabKey, PagoRow[]> {
   grouped.resumen = rows;
   // Solo Re-aprobar y Hormiga; el corte por % Ficticio se aplica al filtrar.
   grouped.ficticio = rows.filter((row) => ESTADOS_CON_CORTE_FICTICIO.includes(row.estadoCodigo ?? ""));
+  grouped.ocpendiente = grouped.ficticio;
   return grouped;
 }
 
@@ -308,24 +321,34 @@ const TAB_THEME: Record<PagoTabKey, TabTheme> = {
     border: "#FDA4AF",
     icon: <AlertTriangle size={16} strokeWidth={2.2} />,
   },
+  ocpendiente: {
+    label: "OC por aprobar",
+    accent: "#C2410C",
+    soft: "#FFF7ED",
+    border: "#FDBA74",
+    icon: <ReceiptText size={16} strokeWidth={2.2} />,
+  },
 };
 
 const PAGO_TABS: Array<{ key: PagoTabKey; label: string; icon: React.ReactNode }> = [
   { key: "aprobar", label: "Aprobar", icon: <ReceiptText size={14} /> },
   { key: "reaprobar", label: "Re-aprobar", icon: <RotateCcw size={14} /> },
   { key: "ficticio", label: `% Ficticio > ${UMBRAL_FICTICIO_ALTO}`, icon: <AlertTriangle size={14} /> },
+  { key: "ocpendiente", label: "OC por aprobar", icon: <ReceiptText size={14} /> },
   { key: "hormiga", label: "Hormiga", icon: <HandCoins size={14} /> },
   { key: "observadas", label: "Observadas", icon: <AlertTriangle size={14} /> },
   { key: "resumen", label: "Total Órdenes", icon: <ShieldCheck size={14} /> },
 ];
 
-const TAB_ACTION_KEYS: Record<PagoEstado | "ficticio", string> = {
+const TAB_ACTION_KEYS: Record<PagoEstado | "ficticio" | "ocpendiente", string> = {
   aprobar: "tab.aprobar",
   reaprobar: "tab.reaprobar",
   hormiga: "tab.hormiga",
   observadas: "tab.observadas",
   // Deshabilitada por defecto: solo la ven ADMIN/SISTEMAS o quien tenga este permiso en SegPermisoAccion.
   ficticio: "tab.ficticio",
+  // Igual que % Ficticio: solo ADMIN/SISTEMAS o quien tenga este permiso en SegPermisoAccion.
+  ocpendiente: "tab.ocpendiente",
 };
 
 function MultiSelectFiltro({
@@ -1496,6 +1519,7 @@ export default function PagosV2Page() {
     observadas: 0,
     resumen: 0,
     ficticio: 0,
+    ocpendiente: 0,
   });
   // Falso al abrir: Total Órdenes (pestaña inicial) no consulta hasta pulsar Buscar.
   const [loadingData, setLoadingData] = useState(false);
@@ -1632,7 +1656,7 @@ export default function PagosV2Page() {
 
   useEffect(() => {
     const authUser = getAuthUser();
-    if (hasFullPageActionAccess(authUser)) {
+    if (hasFullPagosV2Access(authUser)) {
       setTabPermissions(
         Object.values(TAB_ACTION_KEYS).reduce<Record<string, boolean>>((result, actionKey) => {
           result[actionKey] = true;
@@ -1698,7 +1722,7 @@ export default function PagosV2Page() {
   }, []);
 
   const canUseTab = useCallback(
-    (tab: PagoEstado | "ficticio") => {
+    (tab: PagoEstado | "ficticio" | "ocpendiente") => {
       // Observadas está activa para todos los usuarios, sin depender de SegPermisoAccion.
       if (tab === "observadas") {
         return true;
@@ -1885,7 +1909,7 @@ export default function PagosV2Page() {
             return [tab, Number(response.totalRows) || 0] as const;
           }),
         );
-        const next = { aprobar: 0, reaprobar: 0, hormiga: 0, observadas: 0, resumen: 0, ficticio: 0 };
+        const next = { aprobar: 0, reaprobar: 0, hormiga: 0, observadas: 0, resumen: 0, ficticio: 0, ocpendiente: 0 };
         for (const [tab, total] of resultados) {
           next[tab] = total;
           next.resumen += total;
@@ -1900,7 +1924,7 @@ export default function PagosV2Page() {
         );
         if (controller.signal.aborted) return;
 
-        const next = { aprobar: 0, reaprobar: 0, hormiga: 0, observadas: 0, resumen: 0, ficticio: 0 };
+        const next = { aprobar: 0, reaprobar: 0, hormiga: 0, observadas: 0, resumen: 0, ficticio: 0, ocpendiente: 0 };
         let tieneResumenCompatible = false;
         for (const row of response.rows ?? []) {
           const count = getRecordNumber(row, "Cantidad", "cantidad", "Total", "total", "Conteo", "conteo") ?? 0;
@@ -1954,7 +1978,7 @@ export default function PagosV2Page() {
             setKpiCounts(await cargarKpisDesdeConsultaPrincipal());
           } catch {
             if (!controller.signal.aborted) {
-              setKpiCounts({ aprobar: 0, reaprobar: 0, hormiga: 0, observadas: 0, resumen: 0, ficticio: 0 });
+              setKpiCounts({ aprobar: 0, reaprobar: 0, hormiga: 0, observadas: 0, resumen: 0, ficticio: 0, ocpendiente: 0 });
             }
           }
         }
@@ -2043,7 +2067,7 @@ export default function PagosV2Page() {
           const estadoActivo = activeTab === "aprobar" ? "0"
             : activeTab === "reaprobar" ? "6"
             : activeTab === "hormiga" ? "10"
-            : activeTab === "ficticio" ? ESTADOS_BANDEJAS
+            : tabMixta(activeTab) ? ESTADOS_BANDEJAS
             : "2,7"; // Observadas: estados 2 (observada) y 7 (observada administrativa)
           // Total Órdenes muestra todos los estados salvo que el usuario haya
           // elegido explícitamente uno o más estados en su filtro.
@@ -2170,7 +2194,7 @@ export default function PagosV2Page() {
         const pocasFilas =
           usoLigero &&
           nextRowsByTab[activeTab].length > 0 &&
-          (activeTab === "ficticio" || tabTieneCorteFicticio(activeTab) || nextRowsByTab[activeTab].length <= TOTALES_UNA_CARGA_MAX_FILAS);
+          (tabMixta(activeTab) || tabTieneCorteFicticio(activeTab) || nextRowsByTab[activeTab].length <= TOTALES_UNA_CARGA_MAX_FILAS);
         if (pocasFilas) {
           const completas = await cargarTotalesDiferidos(activeTab, nextRowsByTab[activeTab], cacheKey, parametros, signal, true);
           if (signal.aborted || cancelled) return;
@@ -2212,7 +2236,7 @@ export default function PagosV2Page() {
   // rowsByTab la relanzaba en cada carga/aprobación/cambio de pestaña; solo importa si la bandeja
   // tiene filas, y tras aprobar se recalcula una vez vía kpiRefreshTick/refreshTick.
   // La pestaña "% Ficticio" mezcla estados de varias bandejas: no calcula la suma por responsable.
-  const bandejaTieneFilas = activeTab !== "resumen" && activeTab !== "ficticio" && rowsByTab[activeTab].length > 0;
+  const bandejaTieneFilas = activeTab !== "resumen" && !tabMixta(activeTab) && rowsByTab[activeTab].length > 0;
 
   useEffect(() => {
     if (!bandejaTieneFilas) {
@@ -2295,17 +2319,25 @@ export default function PagosV2Page() {
           row.idSolicitante !== 0 &&
           // % Ficticio depende de los totales diferidos: la lista se completa sola cuando llegan.
           // La pestaña % Ficticio muestra los > UMBRAL; las bandejas, solo los <= UMBRAL.
-          (activeTab === "ficticio"
-            ? calcPctFicticioFila(row) > UMBRAL_FICTICIO_ALTO
-            : !tabTieneCorteFicticio(activeTab) || calcPctFicticioFila(row) <= UMBRAL_FICTICIO_ALTO)
+          (activeTab === "ocpendiente"
+            ? ocPendienteDeAprobar(row)
+            : activeTab === "ficticio"
+              ? calcPctFicticioFila(row) > UMBRAL_FICTICIO_ALTO && !ocPendienteDeAprobar(row)
+              : !tabTieneCorteFicticio(activeTab) ||
+                (calcPctFicticioFila(row) <= UMBRAL_FICTICIO_ALTO && !ocPendienteDeAprobar(row)))
       ),
     [activeTab, rowsByTab]
   );
   // Insignia de la pestaña "% Ficticio": solo se conoce tras cargarla (no hay contador previo en el servidor).
   const ficticioCargado = rowsByTab.ficticio.length > 0;
   const ficticioConteo = useMemo(
-    () => rowsByTab.ficticio.filter((row) => row.idSolicitante !== 0 && calcPctFicticioFila(row) > UMBRAL_FICTICIO_ALTO).length,
+    () => rowsByTab.ficticio.filter((row) => row.idSolicitante !== 0 && calcPctFicticioFila(row) > UMBRAL_FICTICIO_ALTO && !ocPendienteDeAprobar(row)).length,
     [rowsByTab.ficticio]
+  );
+  const ocPendienteCargado = rowsByTab.ocpendiente.length > 0;
+  const ocPendienteConteo = useMemo(
+    () => rowsByTab.ocpendiente.filter((row) => row.idSolicitante !== 0 && ocPendienteDeAprobar(row)).length,
+    [rowsByTab.ocpendiente]
   );
 
   const matchesAppliedFilters = useCallback(
@@ -2330,7 +2362,7 @@ export default function PagosV2Page() {
 
       // Re-aprobar, Hormiga y Observadas solo se filtran por el código de su estado,
       // que ya se aplicó en la consulta: no heredan filtros de cabecera.
-      if (activeTab === "reaprobar" || activeTab === "hormiga" || activeTab === "observadas" || activeTab === "ficticio") {
+      if (activeTab === "reaprobar" || activeTab === "hormiga" || activeTab === "observadas" || tabMixta(activeTab)) {
         return true;
       }
 
@@ -3410,6 +3442,7 @@ export default function PagosV2Page() {
         };
       case "reaprobar":
       case "ficticio": // % Ficticio > 70 usa los mismos botones que Re-aprobar
+      case "ocpendiente": // OC por aprobar también
         return {
           primary: { label: "Re-aprobar", icon: <RotateCcw size={18} />, color: "#1D4ED8", soft: "#EFF6FF", border: "#93C5FD" },
           secondary: { label: "Observar", icon: <Eye size={18} />, color: "#F59E0B", soft: "#FFFBEB", border: "#FCD34D" },
@@ -3444,7 +3477,7 @@ export default function PagosV2Page() {
   const isResumenTab = activeTab === "resumen";
   // El estado propio de Planilla se expone en Total Órdenes y en % Ficticio (mezcla estados de varias bandejas);
   // las demás pestañas ya representan un estado operativo específico.
-  const showEstadoPlanilla = activeTab === "resumen" || activeTab === "ficticio";
+  const showEstadoPlanilla = activeTab === "resumen" || tabMixta(activeTab);
   const showTotalSitio = canUseTab("reaprobar");
   const openDetailForRow = (row: PagoRow) => {
     setSelectedId(row.id);
@@ -3514,7 +3547,7 @@ export default function PagosV2Page() {
     }
     // En % Ficticio conviven Re-aprobar (6) y Hormiga (10): Regularizar solo aplica a los de estado 6.
     const filasReaprobables =
-      activeTab === "ficticio" ? selectedRows.filter((row) => row.estadoCodigo === "6") : selectedRows;
+      tabMixta(activeTab) ? selectedRows.filter((row) => row.estadoCodigo === "6") : selectedRows;
     if (label === "Regularizar" && filasReaprobables.length === 0) {
       setMessage("Regularizar solo aplica a registros de Re-aprobar (estado 6): los de Hormiga no se regularizan.");
       return;
@@ -3711,7 +3744,7 @@ export default function PagosV2Page() {
       activeTab !== "reaprobar" &&
       activeTab !== "hormiga" &&
       activeTab !== "observadas" &&
-      activeTab !== "ficticio"
+      !tabMixta(activeTab)
     ) {
       return;
     }
@@ -3737,7 +3770,7 @@ export default function PagosV2Page() {
     // el mismo que usa su bandeja (6 = re-aprobación; 1 = aprobación final de Hormiga). Regularizar solo existe en
     // Re-aprobar, por lo que solo procesa los de estado 6.
     const grupos: Array<{ codEstado: number; filas: PagoRow[] }> =
-      activeTab === "ficticio"
+      tabMixta(activeTab)
         ? [
             { codEstado: 6, filas: selectedRows.filter((row) => row.estadoCodigo === "6") },
             ...(idRegularizar === 0 ? [{ codEstado: 1, filas: selectedRows.filter((row) => row.estadoCodigo === "10") }] : []),
@@ -4081,7 +4114,7 @@ export default function PagosV2Page() {
     setRegularizarConfirm(null);
     // En Re-aprobar los recibos están en estado 6: el SP solo acepta CodEstado 6 (re-aprobación) y
     // la primera aprobación (10) exige estado 0 o 2.
-    await handleAprobarSeleccionados(1, true, activeTab === "reaprobar" || activeTab === "ficticio" ? 6 : 10);
+    await handleAprobarSeleccionados(1, true, activeTab === "reaprobar" || tabMixta(activeTab) ? 6 : 10);
   };
 
   const handleCancelarRegularizacion = () => {
@@ -4414,7 +4447,7 @@ export default function PagosV2Page() {
       dataField: "solicitante",
       caption: "Solicitante",
       width: 280,
-      ...(activeTab === "ficticio" ? {} : { groupIndex: 0, sortOrder: "asc" as const }),
+      ...(tabMixta(activeTab) ? {} : { groupIndex: 0, sortOrder: "asc" as const }),
     },
     { dataField: "cliente", caption: "Cliente", width: 110 },
     { dataField: "proyecto", caption: "Proyecto", width: 130 },
@@ -4709,8 +4742,8 @@ export default function PagosV2Page() {
       dataField: "bandeja",
       caption: "Bandeja",
       width: 110,
-      visible: activeTab === "ficticio",
-      ...(activeTab === "ficticio" ? { groupIndex: 0, sortOrder: "asc" as const } : {}),
+      visible: tabMixta(activeTab),
+      ...(tabMixta(activeTab) ? { groupIndex: 0, sortOrder: "asc" as const } : {}),
       calculateCellValue: (row) => TAB_THEME[row.estado]?.label ?? "-",
     },
     {
@@ -4847,6 +4880,8 @@ export default function PagosV2Page() {
                     <span style={{ ...styles.pagoTabBadge, background: selected ? theme.accent : "#CBD5E1" }}>
                       {key === "ficticio"
                         ? ficticioCargado || selected ? ficticioConteo : "–"
+                        : key === "ocpendiente"
+                        ? ocPendienteCargado || selected ? ocPendienteConteo : "–"
                         : selected && tabTieneCorteFicticio(key) && !loadingData && !totalesCargando
                           ? activeRows.length
                           : tabStats[key]}

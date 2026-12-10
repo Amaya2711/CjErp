@@ -62,6 +62,21 @@ public class OrdenCompraCabeceraDto
     public int? IdProyecto { get; set; }
     public string NombreCliente { get; set; } = string.Empty;
     public string NombreProyecto { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Combinaciones distintas Cliente / Proyecto / Site / Tipo de trabajo / Tarea de todas las posiciones de la OC
+    /// (una OC puede tener 1 a N). Se completa en BuscarCabeceraAsync; el SP solo devuelve la primera posición.
+    /// </summary>
+    public List<OrdenCompraCabeceraOtDto> Ots { get; set; } = new();
+}
+
+public class OrdenCompraCabeceraOtDto
+{
+    public string Cliente { get; set; } = string.Empty;
+    public string Proyecto { get; set; } = string.Empty;
+    public string Site { get; set; } = string.Empty;
+    public string TipoTrabajo { get; set; } = string.Empty;
+    public string Tarea { get; set; } = string.Empty;
 }
 
 public class OrdenCompraDetalleDto

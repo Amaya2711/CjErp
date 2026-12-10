@@ -55,6 +55,16 @@ export function hasFullPageActionAccess(user: AuthUser | null = getAuthUser()): 
   return idRol === ID_ROL_ADMIN || idRol === ID_ROL_SISTEMAS;
 }
 
+export const ID_PERFIL_ACCESO_TOTAL_PAGOS = 8;
+
+/**
+ * Acceso total en pagos_v2 (pestañas, botones y aprobación de OC): rol 4 (ADMIN) o 5 (SISTEMAS) Y además perfil 8.
+ * Más estricto que hasFullPageActionAccess (que solo mira el rol); el resto queda sujeto a sus permisos.
+ */
+export function hasFullPagosV2Access(user: AuthUser | null = getAuthUser()): boolean {
+  return hasFullPageActionAccess(user) && Number(user?.idperfil) === ID_PERFIL_ACCESO_TOTAL_PAGOS;
+}
+
 export function markAuthActivity(timestamp = Date.now()) {
   localStorage.setItem(LAST_ACTIVITY_KEY, timestamp.toString());
 }

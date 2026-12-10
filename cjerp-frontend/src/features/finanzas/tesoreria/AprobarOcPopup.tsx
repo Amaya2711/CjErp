@@ -4,7 +4,7 @@ import {
   buscarOrdenCompraCabecera,
   type OrdenCompraCabeceraDto,
 } from "../../../api/ordenCompraService";
-import { getAuthUser, hasFullPageActionAccess } from "../../../utils/authStorage";
+import { getAuthUser, hasFullPagosV2Access } from "../../../utils/authStorage";
 import { getHttpErrorMessage } from "../../../utils/httpError";
 import {
   seguridadPermisosAccionesService,
@@ -74,7 +74,7 @@ export default function AprobarOcPopup({ idOc, onClose, onApproved }: Props) {
   }, [idOc]);
 
   useEffect(() => {
-    if (hasFullPageActionAccess(authUser)) {
+    if (hasFullPagosV2Access(authUser)) {
       setPermisos({ [CLAVES_NIVEL[2]]: true, [CLAVES_NIVEL[3]]: true });
       return;
     }

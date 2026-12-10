@@ -24,6 +24,9 @@ public sealed class MetaWhatsAppSettings
     /// <summary>Plantilla aprobada (encabezado DOCUMENTO + 1 variable de cuerpo) para el reporte de asistencia. Vacio = mensaje libre (solo dentro de la ventana de 24 h).</summary>
     public string ReportTemplateName { get; set; } = string.Empty;
     public string ReportTemplateLanguage { get; set; } = "es_PE";
+    /// <summary>Plantilla aprobada (solo texto, 11 variables de cuerpo) del aviso de pago realizado. Vacio = no se envia el aviso.</summary>
+    public string PagoTemplateName { get; set; } = "pago_realizado";
+    public string PagoTemplateLanguage { get; set; } = "es_PE";
 
     public bool HasConfiguredAccessToken() =>
         !string.IsNullOrWhiteSpace(AccessToken) &&
@@ -196,6 +199,15 @@ public sealed class MetaWhatsAppSendDocumentRequestDto
     public string Caption { get; set; } = string.Empty;
     public byte[] FileBytes { get; set; } = Array.Empty<byte>();
     public string ContentType { get; set; } = "application/pdf";
+    public string? PhoneNumberId { get; set; }
+}
+
+public sealed class MetaWhatsAppSendTemplateRequestDto
+{
+    public string To { get; set; } = string.Empty;
+    public string TemplateName { get; set; } = string.Empty;
+    public string LanguageCode { get; set; } = "es_PE";
+    public IReadOnlyList<string> BodyParameters { get; set; } = Array.Empty<string>();
     public string? PhoneNumberId { get; set; }
 }
 

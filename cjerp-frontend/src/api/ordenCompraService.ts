@@ -1,6 +1,16 @@
 import httpClient from "./httpClient";
 
+export type OrdenCompraCabeceraOtDto = {
+  cliente: string;
+  proyecto: string;
+  site: string;
+  tipoTrabajo: string;
+  tarea: string;
+};
+
 export type OrdenCompraCabeceraDto = {
+  /** Combinaciones distintas cliente/proyecto/site/tipo de trabajo/tarea de todas las posiciones de la OC. */
+  ots?: OrdenCompraCabeceraOtDto[];
   idOc: number;
   idSolicitante: number;
   solicitante: string;

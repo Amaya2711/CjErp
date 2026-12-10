@@ -186,6 +186,7 @@ export default function SeguridadPermisosAccionesPage() {
         { value: "tab.hormiga", label: "Hormiga" },
         { value: "tab.observadas", label: "Observadas" },
         { value: "tab.ficticio", label: "% Ficticio > 70" },
+        { value: "tab.ocpendiente", label: "OC por aprobar" },
       ];
     }
 

@@ -163,6 +163,36 @@ public sealed class MetaWhatsAppService : IMetaWhatsAppService
         return await SendMessageAsync(phoneNumberId, payload, cancellationToken);
     }
 
+    public async Task<MetaWhatsAppSendResponseDto> SendTemplateAsync(MetaWhatsAppSendTemplateRequestDto request, CancellationToken cancellationToken = default)
+    {
+        if (!TryResolvePhoneNumberId(request.PhoneNumberId, out var phoneNumberId, out var error))
+        {
+            return ErrorResponse(0, string.Empty, error);
+        }
+
+        var bodyParameters = (request.BodyParameters ?? Array.Empty<string>())
+            .Select(x => (object)new { type = "text", text = x })
+            .ToArray();
+
+        var payload = new
+        {
+            messaging_product = "whatsapp",
+            recipient_type = "individual",
+            to = request.To.Trim(),
+            type = "template",
+            template = new
+            {
+                name = request.TemplateName.Trim(),
+                language = new { code = request.LanguageCode.Trim() },
+                components = bodyParameters.Length == 0
+                    ? Array.Empty<object>()
+                    : new object[] { new { type = "body", parameters = bodyParameters } }
+            }
+        };
+
+        return await SendMessageAsync(phoneNumberId, payload, cancellationToken);
+    }
+
     public async Task<MetaWhatsAppSendResponseDto> SendReplyButtonsAsync(MetaWhatsAppSendReplyButtonsRequestDto request, CancellationToken cancellationToken = default)
     {
         if (!TryResolvePhoneNumberId(request.PhoneNumberId, out var phoneNumberId, out var error))

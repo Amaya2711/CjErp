@@ -26,6 +26,7 @@ import {
   rechazarOrdenCompraMasivo,
   subirArchivoOrdenCompra,
   type OrdenCompraCabeceraDto,
+  type OrdenCompraCabeceraOtDto,
   type OrdenCompraDetalleDto,
   type OrdenCompraGenerarPagoNuevoPayload,
   type OrdenCompraInsertPayload,
@@ -59,6 +60,25 @@ import type { GridColumn } from "../../../components/datagrid/types";
 // agrega a las columnas visibles. El nombre sí se muestra para identificar al
 // beneficiario del pago.
 const OC_GASTOS_COLUMNAS_INICIALES = ["IdOc", "Fila", "EstadoOcSemaforo", "FechaOc", "Cliente", "NombreProyecto", "Site", "TipoTrabajo", "Tarea", "Detalle", "ResponsableOc", "Cuenta", "CuentaInter", "NombreCta", "Banco", "Comprobante", "MonedaOc", "SubtotalOc", "SubtotalPlanilla", "AvanceOc", "DiferenciaSubtotal", "DiferenciaAvanceOc", "PagoNuevo", "CorrelativoPlanilla", "SolicitanteOc", "PrimeraValidacion", "SegundaValidacion", "TerceraValidacion"];
+
+// Texto de una combinación cliente / proyecto / site / tipo de trabajo / tarea (omite vacíos).
+const textoOt = (ot: OrdenCompraCabeceraOtDto) =>
+  [ot.cliente, ot.proyecto, ot.site, ot.tipoTrabajo, ot.tarea].map((v) => (v ?? "").trim()).filter(Boolean).join(" / ");
+
+// Resumen de todas las combinaciones de la OC (concatenadas; la celda lo trunca y el clic abre el detalle completo).
+const resumenOtsCabecera = (item: OrdenCompraCabeceraDto) => {
+  const ots = item.ots ?? [];
+  if (ots.length === 0) {
+    return [item.nombreCliente, item.nombreProyecto, item.nombreSite].map((v) => (v ?? "").trim()).filter(Boolean).join(" / ") || "-";
+  }
+  return ots.map(textoOt).join(" | ");
+};
+
+// Valores distintos de un campo entre todas las posiciones de la OC (con respaldo al dato de la primera posición).
+const valoresDistintosOts = (item: OrdenCompraCabeceraDto, campo: "cliente" | "proyecto" | "site", respaldo?: string | null) => {
+  const valores = Array.from(new Set((item.ots ?? []).map((ot) => (ot[campo] ?? "").trim()).filter(Boolean)));
+  return valores.length > 0 ? valores.join(" | ") : (respaldo ?? "").trim() || "-";
+};
 const OC_GASTOS_MAX_COLUMNAS_VISIBLES = 32;
 type OcGastosGridRow = Record<string, unknown> & { __key: string };
 const COLORES_ESTADO_OC: Record<string, string> = {
@@ -930,6 +950,10 @@ export default function OcV2Page() {
   const [relacionDesde, setRelacionDesde] = useState(`${today.slice(0, 4)}-01-01`);
   const [relacionHasta, setRelacionHasta] = useState("");
   const [nivelAprobacion, setNivelAprobacion] = useState<1 | 2 | 3>(1);
+  // Bandeja de aprobación: el detalle de la OC se muestra y se consulta solo a demanda (botón "Ver detalle").
+  const [mostrarDetalleBandeja, setMostrarDetalleBandeja] = useState(false);
+  // Modal con todas las combinaciones cliente/proyecto/site/tipo/tarea de una OC (una OC puede tener 50-100 posiciones).
+  const [otsModal, setOtsModal] = useState<{ idOc: number; rows: Array<OrdenCompraCabeceraOtDto & { key: string }> } | null>(null);
   const [approvalTabPermissions, setApprovalTabPermissions] = useState<Record<string, boolean>>({});
   // Bandeja de aprobación: por defecto, el último mes (desde el mismo día del mes anterior hasta hoy).
   const [fechaCreacionDesde, setFechaCreacionDesde] = useState(haceUnMes(today));
@@ -1901,6 +1925,7 @@ export default function OcV2Page() {
     // derecho, ya que pertenece exclusivamente a la pesta�a anterior.
     setSelectedOcId(null);
     setSelectedOcIds([]);
+    setMostrarDetalleBandeja(false);
     setDetalles([]);
     setDetalleSeleccionado(null);
     setRecibosAsociados([]);
@@ -3210,6 +3235,36 @@ export default function OcV2Page() {
 
   const bandejaColumns: GridColumn<OrdenCompraCabeceraDto>[] = [
     {
+      dataField: "verDetalle",
+      caption: "Detalle",
+      width: 90,
+      alignment: "center",
+      allowHeaderFilter: false,
+      calculateCellValue: () => null,
+      cellRender: (_value, item) => {
+        const abierto = mostrarDetalleBandeja && selectedOcId === item.idOc;
+        return (
+          <button
+            type="button"
+            style={abierto ? styles.linkButton : styles.primaryButton}
+            title={abierto ? "Ocultar el detalle de esta OC" : "Ver las posiciones de esta OC"}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (abierto) {
+                setMostrarDetalleBandeja(false);
+                return;
+              }
+              setSelectedOcId(item.idOc);
+              setMostrarDetalleBandeja(true);
+              void loadDetalles(item.idOc);
+            }}
+          >
+            {abierto ? "Ocultar" : "Ver detalle"}
+          </button>
+        );
+      },
+    },
+    {
       dataField: "idOc",
       caption: "OC",
       dataType: "number",
@@ -3230,7 +3285,30 @@ export default function OcV2Page() {
         normalizarTexto(item.responsable) || "-",
       ].join(" - "),
     },
-    { dataField: "nombreCliente", caption: "Cliente", width: 170, calculateCellValue: (item) => normalizarTexto(item.nombreCliente) || "-" },
+    {
+      dataField: "otsResumen",
+      caption: "Cliente / Proyecto / Site / Tipo trabajo / Tarea",
+      width: 330,
+      calculateCellValue: (item) => resumenOtsCabecera(item),
+      cellRender: (_value, item) => {
+        const ots = item.ots ?? [];
+        const texto = resumenOtsCabecera(item);
+        return (
+          <button
+            type="button"
+            title={ots.length > 0 ? `${ots.length} combinación(es). Clic para ver todo.` : "Sin posiciones"}
+            disabled={ots.length === 0}
+            style={{ all: "unset", cursor: ots.length > 0 ? "pointer" : "default", display: "block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#1D4ED8" }}
+            onClick={(event) => {
+              event.stopPropagation();
+              setOtsModal({ idOc: item.idOc, rows: ots.map((ot, index) => ({ ...ot, key: String(index) })) });
+            }}
+          >
+            {texto}{ots.length > 1 ? ` (+${ots.length - 1})` : ""}
+          </button>
+        );
+      },
+    },
     { dataField: "comprobante", caption: "Comprobante", width: 150, calculateCellValue: (item) => normalizarTexto(item.comprobante) || "-" },
     {
       dataField: "subtotal",
@@ -3243,8 +3321,9 @@ export default function OcV2Page() {
     { dataField: "moneda", caption: "Moneda", width: 90, calculateCellValue: (item) => normalizarTexto(item.moneda) || "-" },
     // Columnas opcionales (selector de columnas).
     { dataField: "validadorBandeja", caption: "Validador", width: 180, visible: false, calculateCellValue: (item) => getValidadorAgrupacion(item) },
-    { dataField: "nombreProyecto", caption: "Proyecto", width: 170, visible: false, calculateCellValue: (item) => normalizarTexto(item.nombreProyecto) || "-" },
-    { dataField: "nombreSite", caption: "Site", width: 170, visible: false, calculateCellValue: (item) => normalizarTexto(item.nombreSite) || "-" },
+    { dataField: "nombreCliente", caption: "Cliente", width: 170, visible: false, calculateCellValue: (item) => valoresDistintosOts(item, "cliente", item.nombreCliente) },
+    { dataField: "nombreProyecto", caption: "Proyecto", width: 170, visible: false, calculateCellValue: (item) => valoresDistintosOts(item, "proyecto", item.nombreProyecto) },
+    { dataField: "nombreSite", caption: "Site", width: 170, visible: false, calculateCellValue: (item) => valoresDistintosOts(item, "site", item.nombreSite) },
     { dataField: "igv", caption: "IGV", dataType: "number", width: 100, visible: false, calculateCellValue: (item) => toNumber(item.igv), cellRender: (_value, item) => formatMoney(item.igv) },
     { dataField: "total", caption: "Total", dataType: "number", width: 110, visible: false, calculateCellValue: (item) => toNumber(item.total), cellRender: (_value, item) => formatMoney(item.total) },
     // Agrupaciones de la bandeja (las elige el selector "Agrupar por").
@@ -4005,6 +4084,16 @@ export default function OcV2Page() {
               {loadingOcForEdit ? "Cargando..." : "Modificar OC"}
             </button>
           ) : null}
+          {vistaOc === "aprobacion" ? (
+            <button
+              type="button"
+              style={styles.linkButton}
+              title="Ocultar el detalle y devolver todo el ancho a la grilla"
+              onClick={() => setMostrarDetalleBandeja(false)}
+            >
+              Ocultar detalle
+            </button>
+          ) : null}
         </div>
         <div style={styles.detailTabs}>
           {[
@@ -4339,9 +4428,9 @@ export default function OcV2Page() {
 
       {/* Solo mostrar error general si NO estÒ�� �"Ò�a�¡ abierto el panel de nueva orden */}
       {!panelOpen && error ? <div style={styles.errorBanner}>{error}</div> : null}
-      <div style={styles.workspaceGrid}>
+      <div style={mostrarDetalleBandeja ? styles.workspaceGrid : { display: "block" }}>
       <section style={{ ...styles.card, ...styles.masterCard }}>
-        
+
         {/* El scroll lo maneja el grid: el contenedor no debe agregar uno propio. */}
         <div style={{ ...styles.approvalListWrap, maxHeight: "none", overflow: "visible" }}>
           <div style={styles.approvalSelectionBar}>
@@ -4351,6 +4440,11 @@ export default function OcV2Page() {
             {seleccionadasEnBandeja.length > 0 ? (
               <button type="button" style={styles.linkButton} onClick={() => setSelectedOcIds([])}>
                 Limpiar
+              </button>
+            ) : null}
+            {mostrarDetalleBandeja ? (
+              <button type="button" style={styles.linkButton} onClick={() => setMostrarDetalleBandeja(false)}>
+                Ocultar detalle
               </button>
             ) : null}
           </div>
@@ -4370,7 +4464,8 @@ export default function OcV2Page() {
             focusedRowKey={selectedOcId ? String(selectedOcId) : null}
             onRowClick={(item) => {
               setSelectedOcId(item.idOc);
-              void loadDetalles(item.idOc);
+              // Detalle a demanda: solo se recarga si ya está abierto; si no, espera al botón "Ver detalle".
+              if (mostrarDetalleBandeja) void loadDetalles(item.idOc);
             }}
             groupFields={groupFieldsBandeja}
             autoExpandAll={false}
@@ -4398,7 +4493,7 @@ export default function OcV2Page() {
           />
         </div>      </section>
 
-      {detalleOcPanel}
+      {mostrarDetalleBandeja ? detalleOcPanel : null}
       </div>
       </>
       ) : null}
@@ -5024,6 +5119,37 @@ export default function OcV2Page() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      ) : null}
+
+      {otsModal ? (
+        <div style={styles.modalOverlay}>
+          <div style={{ ...styles.modalCard, width: "min(1000px, 94vw)", maxWidth: "94vw" }}>
+            <h3 style={{ marginTop: 0, marginBottom: 12, color: "#17143A" }}>
+              OC-{otsModal.idOc} · Cliente / Proyecto / Site / Tipo de trabajo / Tarea ({otsModal.rows.length})
+            </h3>
+            <DataGridPro<OrdenCompraCabeceraOtDto & { key: string }>
+              dataSource={otsModal.rows}
+              keyExpr="key"
+              columns={[
+                { dataField: "cliente", caption: "Cliente", width: 200 },
+                { dataField: "proyecto", caption: "Proyecto", width: 200 },
+                { dataField: "site", caption: "Site", width: 180 },
+                { dataField: "tipoTrabajo", caption: "Tipo trabajo", width: 160 },
+                { dataField: "tarea", caption: "Tarea", width: 160 },
+              ]}
+              height={360}
+              paging={{ pageSize: 100, pageSizes: [50, 100, 250] }}
+              allowExport={false}
+              rowAlternation={false}
+              rowPadding="3px 8px"
+            />
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 16 }}>
+              <button type="button" style={styles.secondaryButton} onClick={() => setOtsModal(null)}>
+                Cerrar
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
