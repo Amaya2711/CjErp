@@ -69,9 +69,9 @@ public sealed partial class PagoTesoreriaService(ISqlCommandFactory factory)
 
     public async Task<object> ListarAsync(int estado, DateTime? desde, DateTime? hasta, int? correlativo, int[]? idBancos, CancellationToken ct)
     {
-        if (estado is not (0 or 1 or 9 or 8 or 5 or 4 or 2 or 100)) throw new ArgumentException("Estado de consulta inválido.");
+        if (estado is not (0 or 1 or 9 or 8 or 5 or 4 or 2 or 100 or 101)) throw new ArgumentException("Estado de consulta inválido.");
         if (desde > hasta) throw new ArgumentException("La fecha inicial no puede superar la final.");
-        if (estado == 4 && (desde is null || hasta is null)) throw new ArgumentException("Indique el rango de fechas del historial.");
+        if ((estado == 4 || estado == 101) && (desde is null || hasta is null)) throw new ArgumentException("Indique el rango de fechas del historial.");
         await using var cn = factory.CreateConnection();
         // Importes originales: la consulta general convierte dólares y agrupa operaciones bancarias.
         return await cn.QueryAsync(factory.Create($"""
@@ -91,7 +91,7 @@ public sealed partial class PagoTesoreriaService(ISqlCommandFactory factory)
             FROM Planilla a
             CROSS APPLY (SELECT
                 COALESCE(TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FecEmision)),''),23), TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FecEmision)),''),101), TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FecEmision)),''),103)) AS Emision,
-                COALESCE(TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FecIngreso)),''),23), TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FecIngreso)),''),101), TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FecIngreso)),''),103)) AS Ingreso,
+                COALESCE(TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FecIngreso)),''),23), TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FecIngreso)),''),101), TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FecIngreso)),''),103), TRY_CONVERT(date,LEFT(NULLIF(LTRIM(RTRIM(a.FecIngreso)),''),10),101), TRY_CONVERT(date,LEFT(NULLIF(LTRIM(RTRIM(a.FecIngreso)),''),10),23)) AS Ingreso,
                 COALESCE(TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FechaDeposito)),''),23), TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FechaDeposito)),''),101), TRY_CONVERT(date,NULLIF(LTRIM(RTRIM(a.FechaDeposito)),''),103)) AS Deposito
             ) fechas
             LEFT JOIN Empleado r ON r.IdEmpleado=a.IdResponsable
@@ -108,10 +108,11 @@ public sealed partial class PagoTesoreriaService(ISqlCommandFactory factory)
             LEFT JOIN Constante ban ON ban.Sociedad='PE01' AND ban.Programa='PLANTILLA' AND ban.Campo='BANCO' AND ban.Correlativo=a.IdBanco
             LEFT JOIN Constante bcta ON bcta.Sociedad='PE01' AND bcta.Programa='PLANTILLA' AND bcta.Campo='BANCO_EMP' AND bcta.Correlativo=a.IdBancoCta
             LEFT JOIN Constante trans ON trans.Sociedad='PE01' AND trans.Programa='PLANTILLA' AND trans.Campo='TIPO_TRANSFERENCIA' AND trans.Correlativo=a.IdTransferencia
-            WHERE ((@estado=100 AND (@correlativo IS NULL OR a.Correlativo=@correlativo)) OR (@estado<>100 AND (a.Estado=@estado OR (@estado=2 AND a.Estado=7))))
+            WHERE ((@estado=100 AND (@correlativo IS NULL OR a.Correlativo=@correlativo)) OR (@estado=101 AND ISNULL(a.IdRegularizar,0)=1 AND a.Estado<>4) OR (@estado NOT IN (100,101) AND (a.Estado=@estado OR (@estado=2 AND a.Estado=7))))
                 AND (@filtrarBancos=0 OR a.IdBanco IN @idBancos)
-                AND (@desde IS NULL OR (CASE WHEN @estado=4 THEN fechas.Deposito ELSE fechas.Ingreso END)>=@desde)
-                AND (@hasta IS NULL OR (CASE WHEN @estado=4 THEN fechas.Deposito ELSE fechas.Ingreso END)<=@hasta)
+                AND (@estado IN (4,100,101) OR ISNULL(a.IdRegularizar,0)<>1) -- los recibos por regularizar no siguen el flujo normal: solo se ven en x Regularizar
+                AND (@desde IS NULL OR (@estado=101 AND fechas.Ingreso IS NULL) OR (CASE WHEN @estado=4 THEN fechas.Deposito ELSE fechas.Ingreso END)>=@desde)
+                AND (@hasta IS NULL OR (@estado=101 AND fechas.Ingreso IS NULL) OR (CASE WHEN @estado=4 THEN fechas.Deposito ELSE fechas.Ingreso END)<=@hasta)
             ORDER BY a.Correlativo DESC
             """, new { estado, correlativo, idBancos = idBancos ?? Array.Empty<int>(), filtrarBancos = idBancos is { Length: > 0 } ? 1 : 0, desde = desde?.Date, hasta = hasta?.Date }, cancellationToken: ct));
     }
@@ -250,6 +251,57 @@ public sealed partial class PagoTesoreriaService(ISqlCommandFactory factory)
                 FROM Planilla WHERE Correlativo IN @cambianAPagado AND Estado=4
                 """, new { cambianAPagado, observacion = request.Comentario.Trim(), usuario, ahora }, tx, cancellationToken: ct));
         }
+        await tx.CommitAsync(ct);
+        return procesados;
+    }
+
+    /// <summary>
+    /// Cierra la regularización: graba banco, medio de pago, fecha de depósito y Nro. de operación y pasa el recibo a
+    /// PAGADO (4) conservando IdRegularizar = 1. No sigue contabilidad / administrativo / programado.
+    /// </summary>
+    public async Task<int> RegularizarAsync(PagoTesoreriaRegularizarDto request, string usuario, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(usuario)) throw new ArgumentException("Usuario de auditoría inválido.");
+        var items = request.Items;
+        if (items.Select(x => x.Correlativo).Distinct().Count() != items.Count) throw new ArgumentException("Hay recibos duplicados en la selección.");
+        if (request.FechaDeposito == default || request.FechaDeposito.Date > DateTime.UtcNow.AddHours(-5).Date)
+            throw new ArgumentException("Indique una fecha de depósito válida, no futura.");
+        var nroOperacion = request.NroOperacion.Trim();
+        if (nroOperacion.Length == 0) throw new ArgumentException("Ingrese el número de operación.");
+
+        await using var cn = factory.CreateConnection();
+        await cn.OpenAsync(ct);
+        await using var tx = (SqlTransaction)await cn.BeginTransactionAsync(ct);
+        var ids = items.Select(x => x.Correlativo).OrderBy(x => x).ToArray();
+        var catalogos = await cn.ExecuteScalarAsync<int>(new CommandDefinition("""
+            SELECT COUNT(DISTINCT Campo) FROM Constante WHERE Sociedad='PE01' AND Programa='PLANTILLA' AND
+            ((Campo='BANCO' AND Correlativo=@IdBanco) OR (Campo='TIPO_TRANSFERENCIA' AND Correlativo=@IdTransferencia))
+            """, request, tx, cancellationToken: ct));
+        if (catalogos != 2) throw new ArgumentException("Seleccione un banco y un medio de pago válidos.");
+
+        var actuales = (await cn.QueryAsync<PagoActual>(new CommandDefinition($"""
+            SELECT Correlativo, IdSite, Estado, TipoMoneda, TotalPagar, {VersionSql} AS Version
+            FROM Planilla a WITH (UPDLOCK, HOLDLOCK) WHERE Correlativo IN @ids AND ISNULL(IdRegularizar,0)=1
+            """, new { ids }, tx, cancellationToken: ct))).ToList();
+        if (actuales.Count != ids.Length || actuales.Any(a => a.Estado == 4 ||
+            !items.Any(i => i.Correlativo == a.Correlativo && i.IdSite.Trim() == a.IdSite.Trim() && i.Version == a.Version)))
+            throw new InvalidOperationException("Los recibos cambiaron o ya no están por regularizar. Actualice la lista y revise la selección.");
+
+        var observacion = request.Observacion.Trim();
+        var ahora = DateTime.UtcNow.AddHours(-5);
+        var procesados = await cn.ExecuteAsync(new CommandDefinition("""
+            UPDATE Planilla SET IdBanco=@IdBanco, IdTransferencia=@IdTransferencia,
+                FechaDeposito=@FechaDeposito, NroOperacion=@NroOperacion, Estado=4,
+                Comentario=CASE WHEN NULLIF(@Observacion,'') IS NULL THEN Comentario
+                    ELSE LEFT(CONCAT(ISNULL(Comentario,''), CASE WHEN ISNULL(Comentario,'')='' THEN '' ELSE ' - ' END, 'Regularización: ', @Observacion), 500) END
+            WHERE Correlativo IN @ids AND ISNULL(IdRegularizar,0)=1 AND Estado<>4;
+            """, new { request.IdBanco, request.IdTransferencia, FechaDeposito = request.FechaDeposito.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                NroOperacion = nroOperacion, Observacion = observacion, ids }, tx, cancellationToken: ct));
+        if (procesados != ids.Length) throw new InvalidOperationException("No se pudieron regularizar todos los recibos. La operación se revirtió.");
+        await cn.ExecuteAsync(new CommandDefinition("""
+            INSERT MovEstadosPagos(Correlativo,Estado,Observacion,Usuario,FechaCreacion,HoraCreacion)
+            SELECT Correlativo,Estado,@obs,LEFT(@usuario,10),@ahora,@ahora FROM Planilla WHERE Correlativo IN @ids
+            """, new { ids, obs = string.IsNullOrEmpty(observacion) ? "Regularización" : $"Regularización: {observacion}", usuario, ahora }, tx, cancellationToken: ct));
         await tx.CommitAsync(ct);
         return procesados;
     }

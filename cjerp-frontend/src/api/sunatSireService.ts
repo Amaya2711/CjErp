@@ -118,8 +118,8 @@ export const sunatSireService = {
     return httpClient.get<SunatDocumentoDetalle[]>(`${BASE_URL}/documentos-periodo`, { params: { periodo }, timeout: 30000 });
   },
   /** TXT de la propuesta del RVIE tal como lo entrega SUNAT (no graba nada). */
-  descargarPropuestaTxt(periodo: string) {
-    return httpClient.get<Blob>(`${BASE_URL}/descargar-propuesta`, { params: { periodo }, responseType: "blob", timeout: 180000 });
+  descargarPropuestaTxt(periodo: string, libro: "ventas" | "compras" = "ventas") {
+    return httpClient.get<Blob>(`${BASE_URL}/descargar-propuesta`, { params: { periodo, libro }, responseType: "blob", timeout: 180000 });
   },
   obtenerResumenVentas(anio: number) {
     return httpClient.get<SunatVentasResumen>(`${BASE_URL}/resumen-ventas`, { params: { anio }, timeout: 30000 });

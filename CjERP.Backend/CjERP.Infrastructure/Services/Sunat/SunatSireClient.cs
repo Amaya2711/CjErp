@@ -19,7 +19,8 @@ namespace CjERP.Infrastructure.Services.Sunat;
 /// </summary>
 public sealed class SunatSireClient : ISunatSireClient
 {
-    private const string CodLibroRvie = "140000";
+    private const string CodLibroRvie = "140000"; // ventas (RVIE)
+    private const string CodLibroRce = "080000";  // compras (RCE)
     private const string ScopeSire = "https://api-sire.sunat.gob.pe";
 
     private readonly HttpClient _http;
@@ -59,7 +60,21 @@ public sealed class SunatSireClient : ISunatSireClient
         }
     }
 
-    public async Task<SunatSireArchivoDto> DescargarPropuestaVentasAsync(string periodo, CancellationToken cancellationToken = default)
+    public Task<SunatSireArchivoDto> DescargarPropuestaVentasAsync(string periodo, CancellationToken cancellationToken = default)
+    {
+        // Ventas (RVIE), manual v32 5.18: exportapropuesta.
+        var ruta = $"{_settings.ApiBaseUrl.TrimEnd('/')}/v1/contribuyente/migeigv/libros/rvie/propuesta/web/propuesta/{periodo}/exportapropuesta?codTipoArchivo=0";
+        return DescargarPropuestaAsync(periodo, ruta, CodLibroRvie, "solicitud de propuesta de ventas (5.18)", cancellationToken);
+    }
+
+    public Task<SunatSireArchivoDto> DescargarPropuestaComprasAsync(string periodo, CancellationToken cancellationToken = default)
+    {
+        // Compras (RCE), manual v29 5.34: exportacioncomprobantepropuesta (codOrigenEnvio=2 = servicio API).
+        var ruta = $"{_settings.ApiBaseUrl.TrimEnd('/')}/v1/contribuyente/migeigv/libros/rce/propuesta/web/propuesta/{periodo}/exportacioncomprobantepropuesta?codTipoArchivo=0&codOrigenEnvio=2";
+        return DescargarPropuestaAsync(periodo, ruta, CodLibroRce, "solicitud de propuesta de compras (5.34)", cancellationToken);
+    }
+
+    private async Task<SunatSireArchivoDto> DescargarPropuestaAsync(string periodo, string rutaPropuesta, string codLibro, string paso, CancellationToken cancellationToken)
     {
         if (!Regex.IsMatch(periodo ?? string.Empty, @"^\d{4}(0[1-9]|1[0-2])$"))
         {
@@ -69,9 +84,8 @@ public sealed class SunatSireClient : ISunatSireClient
         ValidarConfiguracion();
         var token = await ObtenerTokenAsync(cancellationToken);
 
-        // 5.18: solicita la propuesta en TXT (codTipoArchivo=0) y devuelve el ticket.
-        var rutaPropuesta = $"{_settings.ApiBaseUrl.TrimEnd('/')}/v1/contribuyente/migeigv/libros/rvie/propuesta/web/propuesta/{periodo}/exportapropuesta?codTipoArchivo=0";
-        using var docTicket = await GetJsonAsync(rutaPropuesta, token, cancellationToken, "solicitud de propuesta (5.18)");
+        // Solicita la propuesta en TXT (codTipoArchivo=0) y devuelve el ticket.
+        using var docTicket = await GetJsonAsync(rutaPropuesta, token, cancellationToken, paso);
         var numTicket = Texto(docTicket.RootElement, "numTicket");
         if (string.IsNullOrWhiteSpace(numTicket))
         {
@@ -79,13 +93,13 @@ public sealed class SunatSireClient : ISunatSireClient
         }
 
         // 5.16: consulta el estado hasta que termine.
-        var (codProceso, perTributario, nombreReporte, codTipoReporte) = await EsperarTicketAsync(periodo, numTicket, token, cancellationToken);
+        var (codProceso, perTributario, nombreReporte, codTipoReporte) = await EsperarTicketAsync(periodo, numTicket, codLibro, token, cancellationToken);
 
         // 5.17: descarga el ZIP y extrae el TXT.
         var rutaArchivo = $"{_settings.ApiBaseUrl.TrimEnd('/')}/v1/contribuyente/migeigv/libros/rvierce/gestionprocesosmasivos/web/masivo/archivoreporte"
             + $"?nomArchivoReporte={Uri.EscapeDataString(nombreReporte)}&codTipoArchivoReporte={Uri.EscapeDataString(codTipoReporte)}"
             + $"&perTributario={Uri.EscapeDataString(perTributario)}&codProceso={Uri.EscapeDataString(codProceso)}"
-            + $"&numTicket={Uri.EscapeDataString(numTicket)}&codLibro={CodLibroRvie}";
+            + $"&numTicket={Uri.EscapeDataString(numTicket)}&codLibro={codLibro}";
         var bytes = await GetBytesAsync(rutaArchivo, token, cancellationToken);
         var (nombreTxt, contenido) = ExtraerTxt(bytes, nombreReporte);
 
@@ -157,11 +171,11 @@ public sealed class SunatSireClient : ISunatSireClient
     }
 
     private async Task<(string CodProceso, string PerTributario, string NombreReporte, string CodTipoReporte)> EsperarTicketAsync(
-        string periodo, string numTicket, string token, CancellationToken ct)
+        string periodo, string numTicket, string codLibro, string token, CancellationToken ct)
     {
         var url = $"{_settings.ApiBaseUrl.TrimEnd('/')}/v1/contribuyente/migeigv/libros/rvierce/gestionprocesosmasivos/web/masivo/consultaestadotickets"
             + $"?perIni={periodo}&perFin={periodo}&page=1&perPage=20&numTicket={Uri.EscapeDataString(numTicket)}"
-            + $"&codLibro={CodLibroRvie}&codOrigenEnvio=2";
+            + $"&codLibro={codLibro}&codOrigenEnvio=2";
 
         var limite = DateTime.UtcNow.AddSeconds(Math.Max(10, _settings.EsperaMaximaSegundos));
         var espera = TimeSpan.FromSeconds(Math.Max(2, _settings.IntervaloConsultaSegundos));

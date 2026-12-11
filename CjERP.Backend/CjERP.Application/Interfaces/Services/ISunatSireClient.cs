@@ -9,4 +9,9 @@ public interface ISunatSireClient
     /// Pide a SUNAT la propuesta del RVIE (ventas) del periodo, espera a que el ticket termine y devuelve el TXT descomprimido.
     /// </summary>
     Task<SunatSireArchivoDto> DescargarPropuestaVentasAsync(string periodo, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Igual que ventas pero para la propuesta del RCE (compras), manual "Servicios Web Api - SIRE Compras v29" 5.34 + 5.31 + 5.32 (libro 080000).
+    /// </summary>
+    Task<SunatSireArchivoDto> DescargarPropuestaComprasAsync(string periodo, CancellationToken cancellationToken = default);
 }

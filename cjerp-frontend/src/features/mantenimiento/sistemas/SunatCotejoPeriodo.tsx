@@ -68,16 +68,16 @@ export default function SunatCotejoPeriodo() {
     }
   };
 
-  const descargarTxt = async () => {
+  const descargarTxt = async (libro: "ventas" | "compras" = "ventas") => {
     setLoading(true);
     setError("");
-    setMessage(`Pidiendo a SUNAT el periodo ${periodo}… puede tardar hasta 1 minuto. No se graba nada.`);
+    setMessage(`Pidiendo a SUNAT las ${libro} del periodo ${periodo}… puede tardar hasta 1 minuto. No se graba nada.`);
     try {
-      const blob = await sunatSireService.descargarPropuestaTxt(periodo);
+      const blob = await sunatSireService.descargarPropuestaTxt(periodo, libro);
       const url = URL.createObjectURL(blob);
       const enlace = document.createElement("a");
       enlace.href = url;
-      enlace.download = `SIRE_propuesta_ventas_${periodo}.txt`;
+      enlace.download = `SIRE_propuesta_${libro}_${periodo}.txt`;
       document.body.appendChild(enlace);
       enlace.click();
       enlace.remove();
@@ -144,8 +144,11 @@ export default function SunatCotejoPeriodo() {
           <button type="button" disabled={loading || !mes} onClick={() => void verCargado()} style={styles.button}>
             Ver lo cargado en el ERP
           </button>
-          <button type="button" disabled={loading || !mes} onClick={() => void descargarTxt()} style={styles.buttonSecondary}>
-            Descargar TXT de SUNAT (sin grabar)
+          <button type="button" disabled={loading || !mes} onClick={() => void descargarTxt("ventas")} style={styles.buttonSecondary}>
+            Descargar TXT de ventas (sin grabar)
+          </button>
+          <button type="button" disabled={loading || !mes} onClick={() => void descargarTxt("compras")} style={styles.buttonSecondary}>
+            Descargar TXT de compras (sin grabar)
           </button>
         </div>
         <ol style={styles.hint}>

@@ -50,6 +50,7 @@ import PagoEtapaForm, { PagoEtapaActions } from "./PagoEtapaForm";
 import { FacturaLink, type PagoRevisionGuardado } from "./PagoRevisionCells";
 import { usePagoRevisionEditor } from "./usePagoRevisionEditor";
 import RendicionOperacionCell from "./RendicionOperacionCell";
+import RegularizarPanel from "./RegularizarPanel";
 import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 import { getCellValue } from "../../../components/datagrid/gridEngine";
@@ -121,6 +122,7 @@ const tabs = [
   { estado: 5, label: "Administrativo", icon: Landmark },
   { estado: 8, label: "Programado", icon: Wallet },
   { estado: 4, label: "Rendición", icon: History },
+  { estado: 101, label: "x Regularizar", icon: Wallet },
   { estado: 2, label: "Observada", icon: Eye },
   { estado: 100, label: "Búsqueda", icon: Search },
   { estado: 99, label: "Reporte", icon: BarChart3 },
@@ -194,6 +196,7 @@ export default function PagarTesoreriaV2Page() {
   const esPago = estado === 5 || estado === 8;
   const registroPagoDisponible = estado === 8;
   const esReporte = estado === 99;
+  const modoRend = estado === 4 || estado === 101; // x Regularizar reutiliza las columnas de Rendición
   const [rows, setRows] = useState<PagoTesoreriaRow[]>([]);
   const [catalogos, setCatalogos] = useState(emptyCatalogos);
   const [puedePagar, setPuedePagar] = useState(false);
@@ -340,14 +343,14 @@ export default function PagarTesoreriaV2Page() {
 
   const load = useCallback(
     async (status: number, start: string, end: string, correlativo?: number) => {
-      if (status === 4) {
+      if (status === 4 || status === 101) {
         start = start || inicioMesActual();
         end = end || hoy();
       }
       fetchRef.current?.abort();
       const controller = new AbortController();
       fetchRef.current = controller;
-      if (status === 4) setRangoRendicionAplicado({ desde: start, hasta: end });
+      if (status === 4 || status === 101) setRangoRendicionAplicado({ desde: start, hasta: end });
       setSelected(new Set());
       setRows([]);
       setError("");
@@ -372,6 +375,8 @@ export default function PagarTesoreriaV2Page() {
               const r = raw as Record<string, unknown>;
               return { correlativo: 0, idSite: "reporte", estado: Number(r.Estado ?? r.estado ?? 0), tipoMoneda: Number(r.TipoMoneda ?? r.tipoMoneda ?? 0), idResponsable: 0, cantidadRegistros: Number(r.CantidadRegistros ?? r.cantidadRegistros ?? 0), totalPagar: Number(r.TotalPagar ?? r.totalPagar ?? 0), montoRetencion: Number(r.MontoRetencion ?? r.montoRetencion ?? 0), total: Number(r.TotalNeto ?? r.totalNeto ?? 0), moneda: String(r.Moneda ?? r.moneda ?? ""), version: "reporte" } as PagoTesoreriaRow;
             })
+          : status === 101
+          ? await listarPagosTesoreria(101, start, end, controller.signal) // x Regularizar: IdRegularizar = 1 en el rango de fecha de ingreso
           : status === 4
           ? await listarPagosTesoreria(4, start, end, controller.signal) // Rendición: solo documentos pagados
           : status === 2
@@ -461,8 +466,8 @@ export default function PagarTesoreriaV2Page() {
         coincideResponsableFiltro(r) &&
         (!solicitantesFiltro.length || solicitantesFiltro.includes(r.solicitante ?? "")) &&
         (!rendicion || String(r.idRendicion) === rendicion) &&
-        (estado !== 4 || !estadosFiltro.length || estadosFiltro.includes(String(r.estado))) &&
-        (estado !== 4 || !operacionFiltro || Boolean(r.nroOperacion?.trim()) === (operacionFiltro === "con")) &&
+        (!modoRend || !estadosFiltro.length || estadosFiltro.includes(String(r.estado))) &&
+        (!modoRend || !operacionFiltro || Boolean(r.nroOperacion?.trim()) === (operacionFiltro === "con")) &&
         (estado !== 100 || !estadoBusqueda.length || estadoBusqueda.includes(String(r.estado))) &&
         (!cliente || r.cliente === cliente) &&
         (!monedasFiltro.length || monedasFiltro.includes(String(r.tipoMoneda))) &&
@@ -685,8 +690,8 @@ export default function PagarTesoreriaV2Page() {
       (exclude === "responsable" || coincideResponsableFiltro(r)) &&
       (exclude === "solicitante" || !solicitantesFiltro.length || solicitantesFiltro.includes(r.solicitante ?? "")) &&
       (exclude === "rendicion" || !rendicion || String(r.idRendicion) === rendicion) &&
-      (estado !== 4 || exclude === "estado" || !estadosFiltro.length || estadosFiltro.includes(String(r.estado))) &&
-      (estado !== 4 || exclude === "operacion" || !operacionFiltro || Boolean(r.nroOperacion?.trim()) === (operacionFiltro === "con")) &&
+      (!modoRend || exclude === "estado" || !estadosFiltro.length || estadosFiltro.includes(String(r.estado))) &&
+      (!modoRend || exclude === "operacion" || !operacionFiltro || Boolean(r.nroOperacion?.trim()) === (operacionFiltro === "con")) &&
       (exclude === "cliente" || !cliente || r.cliente === cliente) &&
       (exclude === "moneda" || !monedasFiltro.length || monedasFiltro.includes(String(r.tipoMoneda))) &&
       (exclude === "comprobante" || !comprobantesFiltro.length || comprobantesFiltro.includes(r.comprobante ?? "")) &&
@@ -813,8 +818,8 @@ export default function PagarTesoreriaV2Page() {
   };
   const changeTab = (next: number) => {
     if (saving) return;
-    const start = next === 4 || next === 100 ? inicioMesActual() : "";
-    const end = next === 4 || next === 100 ? hoy() : "";
+    const start = next === 4 || next === 101 || next === 100 ? inicioMesActual() : "";
+    const end = next === 4 || next === 101 || next === 100 ? hoy() : "";
     setEstado(next);
     setProgramadoSubtab("recibos");
     setDesde(start);
@@ -834,9 +839,9 @@ export default function PagarTesoreriaV2Page() {
     setRendicion("");
     setEstadosFiltro([]);
     setOperacionFiltro("");
-    if (next === 4) setGroupBy("solicitante"); // Rendición agrupa por solicitante por defecto
+    if (next === 4 || next === 101) setGroupBy("solicitante"); // Rendición agrupa por solicitante por defecto
     else if (next !== 1 && groupBy === "serie-view-detalle") setGroupBy("todos");
-    else if (estado === 4 && groupBy === "solicitante") setGroupBy("todos");
+    else if (modoRend && groupBy === "solicitante") setGroupBy("todos");
     setForm(initialForm());
     setRegistroPagoAbierto(false);
     setContabilidadValida(false);
@@ -1005,7 +1010,7 @@ export default function PagarTesoreriaV2Page() {
     const sheet = XLSX.utils.json_to_sheet(data);
     sheet["!cols"] = Object.keys(data[0] ?? {}).map((encabezado) => ({ wch: Math.min(Math.max(encabezado.length + 2, 14), 38) }));
     const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, estado === 4 ? "Rendicion" : "Recibos");
+    XLSX.utils.book_append_sheet(book, sheet, modoRend ? "Rendicion" : "Recibos");
     XLSX.writeFile(book, `tesoreria-${estado}-${hoy()}.xlsx`);
   };
   // Campos del detalle del recibo: los usa el cuadro de detalle y su exportación a Excel.
@@ -1264,7 +1269,7 @@ export default function PagarTesoreriaV2Page() {
       caption: "Fecha",
       dataType: "date",
       width: 100,
-      calculateCellValue: (r) => fechaIso(estado === 4 ? r.fechaDeposito : r.fecha),
+      calculateCellValue: (r) => fechaIso(modoRend ? r.fechaDeposito : r.fecha),
       cellRender: (v) => fecha(v == null ? null : String(v)),
     },
     { dataField: "solicitante", caption: "Solicitante", width: 180, calculateCellValue: (r) => r.solicitante || "—" },
@@ -1276,7 +1281,7 @@ export default function PagarTesoreriaV2Page() {
       cellRender: (_v, r) => (
         <span style={cellStack}>
           <strong style={{ fontWeight: 600 }}>{r.responsable || "Sin responsable"}</strong>
-          {estado === 4 && <small style={cellSub}>Rendición: {r.rendicion || "Sin estado"}</small>}
+          {modoRend && <small style={cellSub}>Rendición: {r.rendicion || "Sin estado"}</small>}
           {estado === 9 && <small style={cellSub}>Revisión: {r.revisionPm || "—"} · {fecha(r.fechaRevision)}</small>}
           {estado === 2 && (
             <small style={cellSub} title={r.observacion || undefined}>
@@ -1297,7 +1302,7 @@ export default function PagarTesoreriaV2Page() {
         ? { cellRender: (_v: unknown, r: PagoTesoreriaRow) => revisionEditor.comprobante(r) }
         : null),
     },
-    ...(estado === 100 || estado === 4
+    ...(estado === 100 || modoRend
       ? [{ dataField: "estadoNombre", caption: "Estado", width: 130, calculateCellValue: nombreEstado } as GridColumn<PagoTesoreriaRow>]
       : []),
     {
@@ -1338,7 +1343,7 @@ export default function PagarTesoreriaV2Page() {
       : []),
     {
       dataField: "totalPagar",
-      caption: estado === 4 ? "Pagado" : "A pagar",
+      caption: modoRend ? "Pagado" : "A pagar",
       dataType: "number",
       width: 130,
       cellRender: (_v, r) => <span className="pt-amount">{money(r.totalPagar)}</span>,
@@ -1396,7 +1401,7 @@ export default function PagarTesoreriaV2Page() {
     { dataField: "cuentaInter", caption: "CuentaInter", width: 190, calculateCellValue: (r) => r.cuentaInter || "—", cellRender: (_v, r) => copyButton(r.cuentaInter, "CuentaInter") },
     { dataField: "nombreCta", caption: "NombreCta", width: 180, calculateCellValue: (r) => r.nombreCta || "—" },
     { dataField: "idBancoCta", caption: "IdBancoCta", width: 200, calculateCellValue: bancoCuentaNombre },
-    ...(estado === 9 || estado === 1 || estado === 4
+    ...(estado === 9 || estado === 1 || modoRend
       ? [{
           dataField: "anticipo",
           caption: "Anticipo",
@@ -1405,20 +1410,20 @@ export default function PagarTesoreriaV2Page() {
           ...(estado === 1 ? { cellRender: (_v: unknown, r: PagoTesoreriaRow) => revisionEditor.anticipo(r) } : null),
         } as GridColumn<PagoTesoreriaRow>]
       : []),
-    ...(estado === 4
+    ...(modoRend
       ? [
           { dataField: "transferencia", caption: "Transferencia", width: 150, calculateCellValue: (r: PagoTesoreriaRow) => r.transferencia || (r.idTransferencia != null ? String(r.idTransferencia) : "—") },
           { dataField: "banco", caption: "Banco", width: 140, calculateCellValue: (r: PagoTesoreriaRow) => r.banco || (r.idBanco != null ? String(r.idBanco) : "—") },
         ] as GridColumn<PagoTesoreriaRow>[]
       : []),
-    ...(estado === 4 || estado === 1
+    ...(modoRend || estado === 1
       ? [{
           dataField: "nroOperacion",
           caption: "NroOperacion",
           width: 160,
           calculateCellValue: (r: PagoTesoreriaRow) => r.nroOperacion || "—",
           ...(estado === 1 ? { cellRender: (_v: unknown, r: PagoTesoreriaRow) => revisionEditor.operacion(r) } : null),
-          ...(estado === 4
+          ...(modoRend
             ? {
                 cellRender: (_v: unknown, r: PagoTesoreriaRow) => (
                   <RendicionOperacionCell
@@ -1467,7 +1472,7 @@ export default function PagarTesoreriaV2Page() {
             {totals.map((t) => (
               <div key={t.id}>
                 <span>
-                  {estado === 4 ? "Pagado" : "Por pagar"} · {t.nombre}
+                  {modoRend ? "Pagado" : "Por pagar"} · {t.nombre}
                 </span>
                 <strong>{money(t.total)}</strong>
               </div>
@@ -1486,7 +1491,7 @@ export default function PagarTesoreriaV2Page() {
             >
               <tab.icon size={17} />
               {tab.label}
-              {tab.estado >= 0 && tab.estado !== 99 && tab.estado !== 100
+              {tab.estado >= 0 && tab.estado !== 99 && tab.estado !== 100 && tab.estado !== 101
                 ? <span>{tabCountsLoading ? "…" : (tabCounts[tab.estado] ?? 0)}</span>
                 : estado === tab.estado && <span>{estado === 100 && !correlativoBusqueda.trim() ? 0 : estado === 4 ? rows.filter((r) => r.estado === 4).length : rows.length}</span>}
             </button>
@@ -1511,12 +1516,12 @@ export default function PagarTesoreriaV2Page() {
             ))}
           </nav>
         )}
-            {(estado === 4 || estado === 100) && <form
+            {(modoRend || estado === 100) && <form
           className="pt-filters"
           onSubmit={(e) => {
             e.preventDefault();
             // Rendición solo consulta al pulsar el botón Buscar (no con Enter ni al cambiar fechas).
-            if (estado === 4) return;
+            if (modoRend) return;
             if (desde && hasta && desde > hasta) {
               setError("La fecha inicial no puede superar la final.");
               return;
@@ -1551,7 +1556,7 @@ export default function PagarTesoreriaV2Page() {
                 onChange={(e) => setHasta(e.target.value)}
               />
             </label>
-            {estado === 4 && (
+            {modoRend && (
               <button
                 type="button"
                 className="pt-primary"
@@ -1579,8 +1584,8 @@ export default function PagarTesoreriaV2Page() {
 						disabled={loading}
 						onClick={() => {
 							// Rendición vuelve al mes en curso; Búsqueda queda sin rango
-							const rangoDesde = estado === 4 ? inicioMesActual() : "";
-							const rangoHasta = estado === 4 ? hoy() : "";
+							const rangoDesde = modoRend ? inicioMesActual() : "";
+							const rangoHasta = modoRend ? hoy() : "";
 							setQuery("");
 							setDesde(rangoDesde);
 							setHasta(rangoHasta);
@@ -1708,7 +1713,7 @@ export default function PagarTesoreriaV2Page() {
               </div>
             )}
             {!esReporte && <>
-            {estado === 4 && rangoRendicionAplicado && (
+            {modoRend && rangoRendicionAplicado && (
               <div className="pt-success" role="status">
                 Se esta filtrando por el rango de fechas : {fecha(rangoRendicionAplicado.desde)} - {fecha(rangoRendicionAplicado.hasta)}
               </div>
@@ -1894,7 +1899,7 @@ export default function PagarTesoreriaV2Page() {
                     ? "No se pudo completar la consulta. Vuelva a consultar para actualizar los datos."
                     : rows.length
                       ? "No hay coincidencias con los filtros"
-                      : estado === 4
+                      : modoRend
                         ? "No hay pagos en este período"
                         : "No hay recibos pendientes en esta consulta"
                 }
@@ -2099,7 +2104,17 @@ export default function PagarTesoreriaV2Page() {
           )}
           {estado !== 1 && estado !== 100 && !esReporte && (!esPago || registroPagoAbierto) && (estado !== 8 || programadoSubtab === "recibos") && (
             <aside className="pt-payment">
-              {!esPago && (
+              {estado === 101 && (
+                <RegularizarPanel
+                  rows={selectedRows}
+                  catalogos={catalogos}
+                  disabled={saving || loading || !puedePagar}
+                  onBusy={setSaving}
+                  onRefresh={() => load(estado, desde, hasta)}
+                  onMessage={(message, isError) => isError ? setError(message) : setSuccess(message)}
+                />
+              )}
+              {!esPago && estado !== 101 && (
                 <PagoEtapaForm
                   formId={`pt-stage-${estado}`}
                   key={estado}

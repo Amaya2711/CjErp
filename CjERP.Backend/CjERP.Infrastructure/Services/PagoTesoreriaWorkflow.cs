@@ -17,6 +17,9 @@ public sealed partial class PagoTesoreriaService
     public async Task<IEnumerable<dynamic>> ListarConsultaIniAsync(int? correlativo, int? idEstado, int? idCliente, int? tipoMoneda, int? idComprobante, int[]? idBancos, int? idResponsable, int? idSolicitante, DateTime? fechaInicio, DateTime? fechaFin, CancellationToken ct)
     {
         await using var cn = factory.CreateConnection();
+        // 101 = pestaña "x Regularizar": el SP no la conoce, se consulta sin estado y se filtra por Planilla.IdRegularizar.
+        var esRegularizar = idEstado == 101;
+        if (esRegularizar) idEstado = null;
         var bancos = idBancos?.Distinct().ToArray();
         var rows = new List<dynamic>();
         async Task ConsultarAsync(int? idBanco)
@@ -73,6 +76,25 @@ public sealed partial class PagoTesoreriaService
             }
         }
         rows = resultado2;
+
+        // Regla: un recibo con IdRegularizar = 1 y Estado <> 4 no sigue el flujo normal; solo se muestra en
+        // "x Regularizar" y se oculta en las pestañas de etapa. Rendición (4) y Búsqueda (100) no se tocan.
+        if (esRegularizar || idEstado is 0 or 1 or 2 or 5 or 7 or 8 or 9)
+        {
+            var corrConsulta = rows.OfType<IDictionary<string, object>>()
+                .Select(d => Campo(d, "Correlativo") ?? Campo(d, "Corre"))
+                .Where(v => int.TryParse(v, out _)).Select(v => int.Parse(v!)).Distinct().ToArray();
+            var porRegularizar = new HashSet<int>();
+            foreach (var lote in corrConsulta.Chunk(1000))
+                foreach (var corre in await cn.QueryAsync<int>(new CommandDefinition(
+                    "SELECT Correlativo FROM Planilla WHERE Correlativo IN @ids AND ISNULL(IdRegularizar,0)=1 AND Estado<>4", new { ids = lote }, cancellationToken: ct)))
+                    porRegularizar.Add(corre);
+            rows = rows.Where(row =>
+            {
+                if (row is not IDictionary<string, object> d || !int.TryParse(Campo(d, "Correlativo") ?? Campo(d, "Corre"), out var corre)) return !esRegularizar;
+                return porRegularizar.Contains(corre) == esRegularizar;
+            }).ToList();
+        }
 
         var ids = rows
             .OfType<IDictionary<string, object>>()

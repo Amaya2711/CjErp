@@ -111,13 +111,17 @@ public sealed class SunatSireController : ControllerBase
     /// contra el SIRE. Se entrega en UTF-8 con BOM para que Excel respete las tildes.
     /// </summary>
     [HttpGet("descargar-propuesta")]
-    public async Task<IActionResult> DescargarPropuesta([FromQuery] string periodo, CancellationToken cancellationToken)
+    public async Task<IActionResult> DescargarPropuesta([FromQuery] string periodo, [FromQuery] string? libro, CancellationToken cancellationToken)
     {
         if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
 
         try
         {
-            var archivo = await _sire.DescargarPropuestaVentasAsync(periodo?.Trim() ?? string.Empty, cancellationToken);
+            // libro = "compras" -> RCE; cualquier otro valor (o vacio) -> ventas (RVIE).
+            var per = periodo?.Trim() ?? string.Empty;
+            var archivo = string.Equals(libro?.Trim(), "compras", StringComparison.OrdinalIgnoreCase)
+                ? await _sire.DescargarPropuestaComprasAsync(per, cancellationToken)
+                : await _sire.DescargarPropuestaVentasAsync(per, cancellationToken);
             var texto = System.Text.Encoding.UTF8.GetBytes(archivo.Contenido);
             var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(texto).ToArray();
             return File(bytes, "text/plain; charset=utf-8", string.IsNullOrWhiteSpace(archivo.NombreArchivo) ? $"SIRE_{archivo.Periodo}.txt" : archivo.NombreArchivo);

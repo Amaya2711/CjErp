@@ -52,6 +52,17 @@ public sealed class PagoTesoreriaGrabarDto
     public string Comentario { get; set; } = "";
 }
 
+/// <summary>Cierre de una regularización (pestaña x Regularizar): el pago ya se hizo fuera del flujo normal.</summary>
+public sealed class PagoTesoreriaRegularizarDto
+{
+    [Required, MinLength(1), MaxLength(500)] public List<PagoTesoreriaItemDto> Items { get; set; } = [];
+    [Range(1, int.MaxValue)] public int IdBanco { get; set; }
+    [Range(1, int.MaxValue)] public int IdTransferencia { get; set; }
+    public DateTime FechaDeposito { get; set; }
+    [Required, StringLength(50)] public string NroOperacion { get; set; } = "";
+    [StringLength(500)] public string Observacion { get; set; } = "";
+}
+
 public sealed class PagoTesoreriaAccionDto
 {
     [Required] public string Accion { get; set; } = "";

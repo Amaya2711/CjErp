@@ -159,6 +159,17 @@ export const obtenerCuentasPago = (
   >(`${url}/cuentas/${idResponsable}`, { signal });
 export const registrarPagosTesoreria = (request: PagoTesoreriaRequest) =>
   httpClient.post<{ procesados: number }>(url, request, { timeout: 210000 });
+export type PagoRegularizarRequest = {
+  items: PagoAccionItem[];
+  idBanco: number;
+  idTransferencia: number;
+  fechaDeposito: string;
+  nroOperacion: string;
+  observacion: string;
+};
+// Cierra la regularización: graba los datos de pago y deja el recibo en PAGADO conservando IdRegularizar = 1.
+export const regularizarPagosTesoreria = (request: PagoRegularizarRequest) =>
+  httpClient.post<{ procesados: number }>(`${url}/regularizar`, request, { timeout: 60000 });
 export const grabarPagoTesoreria = (request: Omit<PagoTesoreriaRequest, "estadoOrigen">) =>
   httpClient.post<{ procesados: number }>(`${url}/grabar`, request, { timeout: 60000 });
 

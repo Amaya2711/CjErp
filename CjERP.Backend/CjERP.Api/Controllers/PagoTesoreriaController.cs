@@ -211,6 +211,18 @@ public sealed class PagoTesoreriaController(PagoTesoreriaService service, ISegMe
         catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogError(ex, "Error grabando datos de pago"); return StatusCode(500, new { message = "No se pudo grabar la información del pago." }); }
     }
 
+    [HttpPost("regularizar")]
+    public async Task<IActionResult> Regularizar(PagoTesoreriaRegularizarDto request, CancellationToken ct)
+    {
+        if (!await PuedeAsync()) return SinAcceso();
+        var usuario = User.FindFirstValue("Usuario") ?? User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue("IdUsuario");
+        if (string.IsNullOrWhiteSpace(usuario)) return Unauthorized();
+        try { return Ok(new { procesados = await service.RegularizarAsync(request, usuario, ct) }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogError(ex, "Error cerrando regularización de pagos"); return StatusCode(500, new { message = "No se pudo cerrar la regularización." }); }
+    }
+
     [HttpPost("acciones")]
     public async Task<IActionResult> Accion(PagoTesoreriaAccionDto request, CancellationToken ct)
     {
