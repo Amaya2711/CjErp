@@ -62,10 +62,11 @@ public sealed class LogisticaEquiposDespachoController : ControllerBase
     public Task<IActionResult> Series([FromQuery] string codPap, [FromQuery] string? buscar, CancellationToken ct)
         => Ejecutar(async () => await _service.ListarSeriesDespachoAsync(codPap, buscar, ct), "consultar las series");
 
-    /// <summary>Validadores del despacho (sp_ListarValidadorLogistica; se excluye a quien despacha).</summary>
+    /// <summary>Validadores del despacho (sp_ListarValidadorLogistica). Web: lista a TODOS (no se excluye a quien despacha);
+    /// quien despacha puede ser su propio validador (decision 2026-12-14).</summary>
     [HttpGet("despachar/validadores")]
     public Task<IActionResult> Validadores([FromQuery] string? buscar, CancellationToken ct)
-        => Ejecutar(async () => await _service.ListarValidadoresDespachoAsync(buscar, ResolveIdEmpleadoCj(), ct), "consultar los validadores");
+        => Ejecutar(async () => await _service.ListarValidadoresDespachoAsync(buscar, null, ct), "consultar los validadores");
 
     /// <summary>Despacha lineas (3/4 -> 5). Foto obligatoria; serie obligatoria en equipos; cantidad parcial solo en no equipos. Exige validador.</summary>
     [HttpPost("despachar")]

@@ -169,7 +169,7 @@ public interface ILogisticaEquiposService
         int? excluirIdEmpleado,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Comprueba que el validador elegido este en sp_ListarValidadorLogistica y sea distinto de quien despacha. Lanza InvalidOperationException si no.</summary>
+    /// <summary>Comprueba que el validador elegido este en sp_ListarValidadorLogistica (puede ser quien despacha). Lanza InvalidOperationException si no.</summary>
     Task ValidarValidadorDespachoAsync(
         int idValidador,
         int? idEmpleadoDespachador,

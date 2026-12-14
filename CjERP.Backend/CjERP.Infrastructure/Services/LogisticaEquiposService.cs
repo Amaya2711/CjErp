@@ -756,8 +756,7 @@ public class LogisticaEquiposService : ILogisticaEquiposService
     {
         if (idValidador <= 0)
             throw new InvalidOperationException("Debe elegir al validador.");
-        if (idEmpleadoDespachador.HasValue && idEmpleadoDespachador.Value == idValidador)
-            throw new InvalidOperationException("El validador debe ser una persona distinta a quien despacha.");
+        // Decision 2026-12-14: quien despacha PUEDE ser su propio validador (ya no se exige una persona distinta).
 
         // El validador se identifica por su IdEmpleado (sin clave) y debe estar en el resultado de sp_ListarValidadorLogistica:
         // no se acepta un id cualquiera.

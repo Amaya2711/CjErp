@@ -151,11 +151,11 @@ public sealed class MobileLogisticaDespachosController : ControllerBase
             return await _service.GrabarDespachoAsync(request, ResolveUsuario(), ResolveIdEmpleadoCj(), ct);
         }, "despachar");
 
-    /// <summary>Validadores del despacho: resultado de sp_ListarValidadorLogistica (se excluye al que despacha).</summary>
+    /// <summary>Validadores del despacho: resultado de sp_ListarValidadorLogistica (incluye al que despacha: puede ser su propio validador).</summary>
     [HttpGet("validadores")]
     [RequiereMenu(App, Menu, MenuAccion.Ver)]
     public Task<IActionResult> Validadores([FromQuery] string? buscar, CancellationToken ct)
-        => Ejecutar(async () => await _service.ListarValidadoresDespachoAsync(buscar, ResolveIdEmpleadoCj(), ct), "consultar los validadores");
+        => Ejecutar(async () => await _service.ListarValidadoresDespachoAsync(buscar, null, ct),"consultar los validadores");
 
     /// <summary>Rechaza líneas en despacho (3/4 → 6). El motivo es obligatorio.</summary>
     [HttpPost("rechazar")]

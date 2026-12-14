@@ -621,6 +621,15 @@ export default function DataGridPro<T extends object>({
   }, [visibleCols, extrasLeft, widthOf]);
 
   const tableWidth = visibleCols.reduce((acc, c) => acc + widthOf(c), 0) + extrasLeft;
+
+  // Re-mide el scroll horizontal cuando cambian las columnas visibles/anchos o llegan datos (la medición inicial solo corría al montar).
+  useEffect(() => {
+    const body = scrollBodyRef.current;
+    if (!body) return;
+    setTopBarWidth(body.scrollWidth);
+    setTopBarViewport(body.clientWidth);
+    setHasHScroll(body.scrollWidth > body.clientWidth + 1);
+  }, [tableWidth, loading, dataSource.length]);
   const colSpanAll = visibleCols.length + (selection !== "none" ? 1 : 0) + (masterDetail ? 1 : 0);
   const totalItems = summary?.totalItems ?? [];
   const groupItems = summary?.groupItems ?? [];
