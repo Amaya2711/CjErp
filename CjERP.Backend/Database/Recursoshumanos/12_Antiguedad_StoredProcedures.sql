@@ -95,7 +95,12 @@ BEGIN
     LEFT JOIN dbo.Constante cons ON cons.Campo = 'EMPRESA_CJ' AND cons.Correlativo = det.IdEmpresaCj
     LEFT JOIN (SELECT eo.IdEmpleadoCj, COUNT(*) AS Tomadas
                FROM dbo.EmpleadoOtros eo
+               INNER JOIN dbo.EmpleadoCj ei ON ei.IdEmpleado = eo.IdEmpleadoCj
                WHERE eo.IdEstado = 4
+                 -- Solo días tomados desde el inicio laboral vigente (igual que sp_EmpleadoOtros_ListarVacaciones)
+                 AND (ei.FechaIniLaboral IS NULL
+                      OR ei.FechaIniLaboral <= '19000101'
+                      OR CAST(eo.Fecha AS DATE) >= CAST(ei.FechaIniLaboral AS DATE))
                GROUP BY eo.IdEmpleadoCj) vt ON vt.IdEmpleadoCj = emp.IdEmpleado
     CROSS APPLY (SELECT CASE
                           WHEN emp.FechaVacaciones IS NULL THEN 0

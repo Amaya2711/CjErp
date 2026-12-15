@@ -111,7 +111,13 @@ BEGIN
                 eo.IdEmpleadoCj,
                 COUNT(*) AS DiasVacacionesTomadas
             FROM EmpleadoOtros eo
+            INNER JOIN EmpleadoCj ei ON ei.IdEmpleado = eo.IdEmpleadoCj
             WHERE eo.IdEstado = 4
+              -- REGLA (2026-12-15): solo cuentan los días tomados desde el inicio laboral vigente
+              -- (cambio de planilla/empresa). Sin fecha válida (NULL o 1900) se cuentan todos.
+              AND (ei.FechaIniLaboral IS NULL
+                   OR ei.FechaIniLaboral <= '19000101'
+                   OR CAST(eo.Fecha AS DATE) >= CAST(ei.FechaIniLaboral AS DATE))
             GROUP BY eo.IdEmpleadoCj
         ) vt
             ON emp.IdEmpleado = vt.IdEmpleadoCj
