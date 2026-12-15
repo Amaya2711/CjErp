@@ -62,8 +62,13 @@ public sealed class SunatSireJobService : ISunatSireJobService
         var tipo = string.IsNullOrWhiteSpace(tipoEjecucion) ? "AUTOMATICO" : tipoEjecucion.Trim().ToUpperInvariant();
         var periodos = ResolverPeriodos(periodo);
         // Una pasada por empresa (RUC) configurada. Sin ninguna, una pasada con la principal para que informe qué falta.
-        var configuradas = _settings.ObtenerEmpresas().Select(e => e.Ruc.Trim()).ToList();
-        var empresas = string.IsNullOrWhiteSpace(ruc) ? configuradas : configuradas.Where(r => r == ruc.Trim()).ToList();
+        // Empresas activas = con las 5 credenciales cargadas. Una a medio configurar se omite (no rompe a las demás) y se avisa en el log.
+        var todas = _settings.ObtenerEmpresas();
+        var incompletas = todas.Where(e => !e.Completa).Select(e => e.Ruc.Trim()).ToList();
+        var configuradas = todas.Select(e => e.Ruc.Trim()).ToList();
+        var empresas = string.IsNullOrWhiteSpace(ruc)
+            ? todas.Where(e => e.Completa).Select(e => e.Ruc.Trim()).ToList()
+            : configuradas.Where(r => r == ruc.Trim()).ToList();
         if (!string.IsNullOrWhiteSpace(ruc) && empresas.Count == 0)
         {
             throw new ArgumentException($"El RUC {ruc.Trim()} no tiene credenciales SUNAT configuradas.");
@@ -118,6 +123,14 @@ public sealed class SunatSireJobService : ISunatSireJobService
             {
                 _logger.LogWarning("Descarga SIRE {Etiqueta} fallo: {Mensaje}", etiqueta, ex.Message);
                 fallos.Add($"{etiqueta}: {ex.Message}");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(ruc))
+        {
+            foreach (var r in incompletas)
+            {
+                resumen.Add($"{r}: omitida (credenciales incompletas)");
             }
         }
 
