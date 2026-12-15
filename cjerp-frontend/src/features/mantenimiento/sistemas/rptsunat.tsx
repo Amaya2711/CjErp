@@ -54,7 +54,7 @@ export default function RptSunatPage() {
   const [empresas, setEmpresas] = useState<Array<SunatSireEmpresa & { nombre: string }>>([]);
   const [ruc, setRuc] = useState(""); // "" = todas las empresas
   const [prueba, setPrueba] = useState<SunatSirePruebaResultado | null>(null);
-  const [tab, setTab] = useState<"descarga" | "resumen" | "cotejo">("descarga");
+  const [tab, setTab] = useState<"descarga" | "resumen" | "cotejo">("resumen");
 
   const applyData = useCallback((c: SunatSireConfig, h: SunatSireLog[]) => {
     setConfig(c);
@@ -234,14 +234,12 @@ export default function RptSunatPage() {
   return (
     <AppPage title="SUNAT (SIRE) automático">
       <div role="tablist" style={styles.tabs}>
-        <button type="button" role="tab" aria-selected={tab === "descarga"} onClick={() => setTab("descarga")} style={tab === "descarga" ? styles.tabActiva : styles.tab}>
-          Descarga automática
-        </button>
         <button type="button" role="tab" aria-selected={tab === "resumen"} onClick={() => setTab("resumen")} style={tab === "resumen" ? styles.tabActiva : styles.tab}>
           Reporte
         </button>
-        <button type="button" role="tab" aria-selected={tab === "cotejo"} onClick={() => setTab("cotejo")} style={tab === "cotejo" ? styles.tabActiva : styles.tab}>
-          Cotejar periodo
+        {/* Pestaña «Cotejar periodo» oculta por decisión del usuario (el componente SunatCotejoPeriodo se conserva; para volver a mostrarla agregar aquí su botón con setTab("cotejo")). */}
+        <button type="button" role="tab" aria-selected={tab === "descarga"} onClick={() => setTab("descarga")} style={tab === "descarga" ? styles.tabActiva : styles.tab}>
+          Descarga automática
         </button>
       </div>
 

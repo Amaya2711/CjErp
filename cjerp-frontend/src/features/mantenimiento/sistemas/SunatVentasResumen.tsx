@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 import { sunatSireService, type SunatDocumentoDetalle, type SunatVentasResumen } from "../../../api/sunatSireService";
@@ -12,7 +12,13 @@ const SIMBOLO: Record<string, string> = { PEN: "S/", USD: "US$", EUR: "€" };
 const simbolo = (moneda: string) => SIMBOLO[moneda] ?? moneda;
 const money = (n: number) => n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-type FilaMes = { clave: string; mes: string; comprobantes: number; afecto: number; inafecto: number; igv: number; otros: number; total: number };
+const TODAS = "TODOS"; // opción del filtro Moneda: muestra todas las monedas, siempre por separado (nunca sumadas)
+const COLORES_MONEDA = ["#1f6f8b", "#e08a1e", "#5b8c3a", "#8a4fa3", "#c0392b", "#64748b"];
+
+type IgvModo = "ambos" | "con" | "sin"; // filtro de valores: con IGV, sin IGV o ambos (por defecto)
+
+type FilaMes = { clave: string; moneda?: string; mes: string; totalSinIgv: number; comprobantes: number; afecto: number; inafecto: number; igv: number; otros: number; total: number };
+type FilaDoc = SunatDocumentoDetalle & { mes: string; totalSinIgv: number };
 type FilaCliente = FilaMes & { ruc: string; cliente: string; participacion: number };
 
 const sumar = <T extends { comprobantes: number; afecto: number; inafecto: number; igv: number; otros: number; total: number }>(filas: T[]) =>
@@ -27,6 +33,15 @@ const sumar = <T extends { comprobantes: number; afecto: number; inafecto: numbe
     }),
     { comprobantes: 0, afecto: 0, inafecto: 0, igv: 0, otros: 0, total: 0 },
   );
+
+/** Columnas IGV y totales según el filtro: ambos (por defecto) = Total con IGV y Total sin IGV; con = solo con IGV; sin = solo sin IGV (sin la columna IGV). */
+const colsIgv = (modo: IgvModo, ancho = 130) => [
+  ...(modo === "sin" ? [] : [montoCol("igv", "IGV", ancho - 20)]),
+];
+const colsTotal = (modo: IgvModo, ancho = 150) => [
+  ...(modo === "sin" ? [] : [montoCol("total", modo === "ambos" ? "Total con IGV" : "Total", ancho)]),
+  ...(modo === "con" ? [] : [montoCol("totalSinIgv", modo === "ambos" ? "Total sin IGV" : "Total", ancho)]),
+];
 
 const montoCol = (dataField: string, caption: string, width = 130) => ({
   dataField,
@@ -47,6 +62,7 @@ export default function SunatVentasResumen() {
   const [data, setData] = useState<SunatVentasResumen | null>(null);
   const [moneda, setMoneda] = useState("");
   const [empresa, setEmpresa] = useState("");   // "" = todas
+  const [igvModo, setIgvModo] = useState<IgvModo>("sin");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -57,7 +73,7 @@ export default function SunatVentasResumen() {
       const result = await sunatSireService.obtenerResumenVentas(year);
       setData(result);
       const lista = Array.from(new Set(result.meses.map((m) => m.moneda || "SIN MONEDA")));
-      setMoneda((actual) => (actual && lista.includes(actual) ? actual : lista.includes("PEN") ? "PEN" : lista[0] ?? ""));
+      setMoneda((actual) => (actual && (actual === TODAS ? lista.length > 1 : lista.includes(actual)) ? actual : lista.length > 1 ? TODAS : lista[0] ?? ""));
     } catch (e) {
       setData(null);
       setError(getHttpErrorMessage(e, "No se pudo cargar el resumen de ventas."));
@@ -70,12 +86,18 @@ export default function SunatVentasResumen() {
     void cargar(anio);
   }, [anio, cargar]);
 
+  // Mes elegido (yyyyMM; "" = todo el año): filtra KPIs, resumen por cliente, consolidado y Top 5.
+  const [mesSel, setMesSel] = useState("");
+
   const monedas = useMemo(() => {
     const lista = Array.from(new Set((data?.meses ?? []).map((m) => m.moneda || "SIN MONEDA")));
     return lista.sort((a, b) => (a === "PEN" ? -1 : b === "PEN" ? 1 : a.localeCompare(b)));
   }, [data]);
 
   const normaliza = (m: string) => m || "SIN MONEDA";
+  const todas = moneda === TODAS;
+  const monedasSel = useMemo(() => (todas ? monedas : moneda ? [moneda] : []), [todas, monedas, moneda]);
+  const colorMoneda = (mon: string) => COLORES_MONEDA[Math.max(0, monedas.indexOf(mon)) % COLORES_MONEDA.length];
 
   const empresas = useMemo(() => {
     const set = new Set<string>();
@@ -88,35 +110,38 @@ export default function SunatVentasResumen() {
   const clientesEmp = useMemo(() => (data?.clientes ?? []).filter((c) => !empresa || (c.empresa || "SIN CLASIFICAR") === empresa), [data, empresa]);
 
   const totalesPorMoneda = useMemo(
-    () => monedas.map((mon) => ({ mon, ...sumar(mesesEmp.filter((m) => normaliza(m.moneda) === mon)) })),
-    [monedas, mesesEmp],
+    () => monedasSel.map((mon) => ({ mon, ...sumar(mesesEmp.filter((m) => normaliza(m.moneda) === mon && (!mesSel || m.periodo === mesSel))) })),
+    [monedasSel, mesesEmp, mesSel],
   );
 
-  const filasMes = useMemo<FilaMes[]>(() => {
-    const delAnio = mesesEmp.filter((m) => normaliza(m.moneda) === moneda);
-    return MESES.map((nombre, i) => {
-      const periodo = `${data?.anio ?? anio}${String(i + 1).padStart(2, "0")}`;
-      const m = sumar(delAnio.filter((x) => x.periodo === periodo));
-      return {
-        clave: periodo,
-        mes: nombre,
-        comprobantes: m.comprobantes,
-        afecto: m.afecto,
-        inafecto: m.inafecto,
-        igv: m.igv,
-        otros: m.otros,
-        total: m.total,
-      };
-    });
-  }, [data, mesesEmp, moneda, anio]);
+  // Una fila por mes y moneda (con "TODOS" cada moneda va en su propia fila; nunca se suman monedas distintas).
+  const filasMes = useMemo<FilaMes[]>(
+    () =>
+      monedasSel.flatMap((mon) => {
+        const delAnio = mesesEmp.filter((m) => normaliza(m.moneda) === mon);
+        return MESES.map((nombre, i) => {
+          const periodo = `${data?.anio ?? anio}${String(i + 1).padStart(2, "0")}`;
+          const m = sumar(delAnio.filter((x) => x.periodo === periodo));
+          return { clave: `${periodo}|${mon}`, moneda: mon, mes: nombre, comprobantes: m.comprobantes, afecto: m.afecto, inafecto: m.inafecto, igv: m.igv, otros: m.otros, total: m.total, totalSinIgv: m.total - m.igv };
+        });
+      }),
+    [data, mesesEmp, monedasSel, anio],
+  );
 
-  const totalMoneda = useMemo(() => sumar(filasMes), [filasMes]);
+
+  // Datos del gráfico mensual: una columna por moneda en cada mes.
+  const mensualMoneda = useMemo(
+    () => MESES_CORTO.map((nombre, i) => {
+      const fila: Record<string, number | string> = { mes: nombre };
+      for (const mon of monedasSel) fila[mon] = filasMes.find((f) => f.moneda === mon && f.clave.startsWith(`${data?.anio ?? anio}${String(i + 1).padStart(2, "0")}`))?.[igvModo === "sin" ? "totalSinIgv" : "total"] ?? 0;
+      return fila;
+    }),
+    [monedasSel, filasMes, data, anio, igvModo],
+  );
 
   type Vista = "ventas" | "clientes" | "consolidado";
   const [vista, setVista] = useState<Vista>("ventas");
 
-  // Mes elegido ("" = todo el año): filtra el resumen por cliente y el consolidado.
-  const [mesSel, setMesSel] = useState("");
   const [docs, setDocs] = useState<SunatDocumentoDetalle[]>([]);
   const [docsLoading, setDocsLoading] = useState(false);
   const [docsError, setDocsError] = useState("");
@@ -149,18 +174,19 @@ export default function SunatVentasResumen() {
     () =>
       docs
         .filter((d) => (!mesSel || d.periodo === mesSel) && (!empresa || (d.empresa || "SIN CLASIFICAR") === empresa))
-        .map((d) => ({ ...d, mes: MESES[Number((d.periodo ?? "").slice(4)) - 1] ?? "" })),
+        .map((d) => ({ ...d, mes: MESES[Number((d.periodo ?? "").slice(4)) - 1] ?? "", totalSinIgv: d.total - d.igv })),
     [docs, mesSel, empresa],
   );
 
   const filasCliente = useMemo<FilaCliente[]>(() => {
-    const filtrados = clientesEmp.filter((c) => normaliza(c.moneda) === moneda && (!mesSel || c.periodo === mesSel));
+    const filtrados = clientesEmp.filter((c) => monedasSel.includes(normaliza(c.moneda)) && (!mesSel || c.periodo === mesSel));
     // El servidor entrega cliente x periodo: se agrupa por RUC para el mes elegido o para todo el año.
     const porRuc = new Map<string, (typeof filtrados)[number]>();
     for (const c of filtrados) {
-      const previo = porRuc.get(c.nroDocIdentidad);
+      const claveRuc = `${c.nroDocIdentidad}|${normaliza(c.moneda)}`;
+      const previo = porRuc.get(claveRuc);
       porRuc.set(
-        c.nroDocIdentidad,
+        claveRuc,
         previo
           ? {
               ...previo,
@@ -176,9 +202,12 @@ export default function SunatVentasResumen() {
     }
 
     const delAnio = Array.from(porRuc.values()).sort((a, b) => b.total - a.total);
-    const total = delAnio.reduce((acc, c) => acc + c.total, 0);
+    // % del total dentro de la misma moneda (no se mezclan monedas).
+    const totalPorMoneda = new Map<string, number>();
+    for (const c of delAnio) totalPorMoneda.set(normaliza(c.moneda), (totalPorMoneda.get(normaliza(c.moneda)) ?? 0) + c.total);
     return delAnio.map((c) => ({
       clave: `${c.nroDocIdentidad}|${c.moneda}`,
+      moneda: normaliza(c.moneda),
       mes: "",
       ruc: c.nroDocIdentidad,
       cliente: c.razonSocialCliente || "(sin nombre)",
@@ -188,43 +217,61 @@ export default function SunatVentasResumen() {
       igv: c.igv,
       otros: c.otros,
       total: c.total,
-      participacion: total !== 0 ? (c.total / total) * 100 : 0,
+      totalSinIgv: c.total - c.igv,
+      participacion: (totalPorMoneda.get(normaliza(c.moneda)) ?? 0) !== 0 ? (c.total / (totalPorMoneda.get(normaliza(c.moneda)) ?? 1)) * 100 : 0,
     }));
-  }, [clientesEmp, moneda, mesSel]);
+  }, [clientesEmp, monedasSel, mesSel]);
 
   // Gráficos del consolidado: solo la moneda elegida (no se suman monedas) y la empresa elegida; el mes no filtra el gráfico mensual.
   const COLORES_EMPRESA = ["#1f6f8b", "#e08a1e", "#5b8c3a", "#8a4fa3", "#c0392b", "#64748b"];
   const docsGrafico = useMemo(
-    () => docs.filter((d) => normaliza(d.moneda ?? "") === moneda && (!empresa || (d.empresa || "SIN CLASIFICAR") === empresa)),
-    [docs, moneda, empresa],
+    () => docs.filter((d) => monedasSel.includes(normaliza(d.moneda ?? "")) && (!empresa || (d.empresa || "SIN CLASIFICAR") === empresa)),
+    [docs, monedasSel, empresa],
   );
   const empresasGrafico = useMemo(() => Array.from(new Set(docsGrafico.map((d) => d.empresa || "SIN CLASIFICAR"))).sort(), [docsGrafico]);
+  // Series del gráfico mensual: con "TODOS" una por moneda (barras agrupadas); con una moneda, una por empresa (apiladas).
+  const seriesMensual = todas ? monedasSel : empresasGrafico;
   const mensualEmpresa = useMemo(() => {
     return MESES_CORTO.map((nombre, i) => {
       const periodo = `${data?.anio ?? anio}${String(i + 1).padStart(2, "0")}`;
+      if (mesSel && periodo !== mesSel) return null; // con un mes elegido solo se muestra ese mes
       const fila: Record<string, number | string> = { mes: nombre };
-      for (const e of empresasGrafico) fila[e] = 0;
+      for (const k of seriesMensual) fila[k] = 0;
       for (const d of docsGrafico) {
         if (d.periodo !== periodo) continue;
-        const e = d.empresa || "SIN CLASIFICAR";
-        fila[e] = Number(fila[e] ?? 0) + d.total;
+        const k = todas ? normaliza(d.moneda ?? "") : d.empresa || "SIN CLASIFICAR";
+        fila[k] = Number(fila[k] ?? 0) + (igvModo === "sin" ? d.total - d.igv : d.total);
       }
       return fila;
-    });
-  }, [docsGrafico, empresasGrafico, data, anio]);
-  const topClientes = useMemo(() => {
-    const por = new Map<string, number>();
-    for (const d of docsGrafico) {
-      const k = d.razonSocialCliente || "(sin nombre)";
-      por.set(k, (por.get(k) ?? 0) + d.total);
-    }
-    return Array.from(por, ([cliente, total]) => ({ cliente: cliente.length > 28 ? `${cliente.slice(0, 27)}…` : cliente, total }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 10);
-  }, [docsGrafico]);
-  const abrevia = (v: number) => (Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`);
+    }).filter((f): f is Record<string, number | string> => f !== null);
+  }, [docsGrafico, seriesMensual, todas, data, anio, igvModo, mesSel]);
 
-  const columnasDoc = useMemo<GridColumn<SunatDocumentoDetalle & { mes: string }>[]>(
+  // Top 5 clientes de cada moneda (nunca se suman monedas): una lista por moneda, para mostrarlas una frente a otra.
+  const topClientes = useMemo(() => {
+    const porMoneda = new Map<string, Map<string, number>>();
+    for (const mon of monedasSel) porMoneda.set(mon, new Map());
+    for (const d of docsGrafico) {
+      if (mesSel && d.periodo !== mesSel) continue;
+      const m = porMoneda.get(normaliza(d.moneda ?? ""));
+      if (!m) continue;
+      const k = d.razonSocialCliente || "(sin nombre)";
+      m.set(k, (m.get(k) ?? 0) + (igvModo === "sin" ? d.total - d.igv : d.total));
+    }
+
+    return monedasSel.map((mon) => ({
+      mon,
+      filas: Array.from(porMoneda.get(mon)!.entries())
+        .sort((x, y) => y[1] - x[1])
+        .slice(0, 5)
+        .map(([cliente, total]) => ({ cliente: cliente.length > 24 ? `${cliente.slice(0, 23)}…` : cliente, total })),
+    }));
+  }, [docsGrafico, mesSel, monedasSel, igvModo]);
+  const fmtTip = (v: unknown, name: unknown) => `${simbolo(monedasSel.includes(String(name)) ? String(name) : moneda)} ${money(Number(v))}`;
+  const abrevia = (v: number) => (Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : `${Math.round(v)}`);
+  // Etiqueta de valor sobre cada barra de una moneda (vacía si es 0).
+  const etiqueta = (mon: string) => (v: unknown) => (Number(v) ? `${simbolo(mon)} ${abrevia(Number(v))}` : "");
+
+  const columnasDoc = useMemo<GridColumn<FilaDoc>[]>(
     () => [
       { dataField: "mes", caption: "Mes", width: 100 },
       { dataField: "empresa", caption: "Empresa", width: 130 },
@@ -237,43 +284,45 @@ export default function SunatVentasResumen() {
       { dataField: "razonSocialCliente", caption: "Cliente", minWidth: 240 },
       montoCol("afecto", "Afecto", 120),
       montoCol("inafecto", "Inafecto", 120),
-      montoCol("igv", "IGV", 110),
+      ...colsIgv(igvModo, 130),
       montoCol("otros", "Otros", 100),
-      montoCol("total", "Total", 130),
+      ...colsTotal(igvModo, 130),
       { dataField: "estadoComprobante", caption: "Est.", width: 60 },
       { dataField: "carSunat", caption: "CAR SUNAT", width: 230 },
     ],
-    [],
+    [igvModo],
   );
 
-  const mesTop = useMemo(() => filasMes.reduce((a, b) => (b.total > a.total ? b : a), filasMes[0]), [filasMes]);
+  const mesTop = useMemo(() => (todas ? undefined : filasMes.reduce((a, b) => (b.total > a.total ? b : a), filasMes[0])), [filasMes, todas]);
 
   const columnasMes = useMemo<GridColumn<FilaMes>[]>(
     () => [
       { dataField: "mes", caption: "Periodo", width: 120, allowSorting: false },
+      { dataField: "moneda", caption: "Moneda", width: 80 },
       { dataField: "comprobantes", caption: "Comprobantes", dataType: "number", width: 120, alignment: "right" },
       montoCol("afecto", "Afecto"),
       montoCol("inafecto", "Inafecto"),
-      montoCol("igv", "IGV"),
+      ...colsIgv(igvModo),
       montoCol("otros", "Otros", 110),
-      montoCol("total", "Total", 150),
+      ...colsTotal(igvModo),
     ],
-    [],
+    [igvModo],
   );
 
   const columnasCliente = useMemo<GridColumn<FilaCliente>[]>(
     () => [
       { dataField: "cliente", caption: "Cliente", minWidth: 280 },
       { dataField: "ruc", caption: "RUC", width: 120 },
+      { dataField: "moneda", caption: "Moneda", width: 80 },
       { dataField: "comprobantes", caption: "Comprobantes", dataType: "number", width: 120, alignment: "right" },
       montoCol("afecto", "Afecto"),
       montoCol("inafecto", "Inafecto"),
-      montoCol("igv", "IGV"),
+      ...colsIgv(igvModo),
       montoCol("otros", "Otros", 110),
-      montoCol("total", "Total", 150),
+      ...colsTotal(igvModo),
       { dataField: "participacion", caption: "% del total", dataType: "number", format: { type: "fixedPoint", precision: 1 }, width: 100, alignment: "right" },
     ],
-    [],
+    [igvModo],
   );
 
   const sinDatos = !loading && !error && (data?.meses.length ?? 0) === 0;
@@ -303,13 +352,22 @@ export default function SunatVentasResumen() {
           <label style={styles.label}>
             Moneda
             <select value={moneda} onChange={(e) => setMoneda(e.target.value)} disabled={monedas.length === 0}>
+              {monedas.length > 1 && <option value={TODAS}>TODOS</option>}
               {monedas.map((m) => (
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>
           </label>
           <label style={styles.label}>
-            Mes (filtra clientes y consolidado)
+            Valores
+            <select value={igvModo} onChange={(e) => setIgvModo(e.target.value as IgvModo)}>
+              <option value="ambos">Con y sin IGV</option>
+              <option value="con">Con IGV</option>
+              <option value="sin">Sin IGV</option>
+            </select>
+          </label>
+          <label style={styles.label}>
+            Mes (filtra KPIs, clientes y consolidado)
             <select value={mesSel} onChange={(e) => setMesSel(e.target.value)}>
               <option value="">Todo el año</option>
               {MESES.map((nombre, i) => {
@@ -319,7 +377,7 @@ export default function SunatVentasResumen() {
             </select>
           </label>
           <button type="button" onClick={() => void cargar(anio)} disabled={loading} style={styles.button}>
-            {loading ? "Cargando…" : "Actualizar"}
+            {loading ? "Cargando…" : "Buscar"}
           </button>
         </div>
         <p style={styles.hint}>
@@ -339,20 +397,32 @@ export default function SunatVentasResumen() {
       {data && data.meses.length > 0 && (
         <>
           <div style={styles.kpis}>
-            {totalesPorMoneda.map((t) => (
-              <div key={t.mon} style={{ ...styles.kpi, ...(t.mon === moneda ? styles.kpiActivo : {}) }}>
-                <div style={styles.kpiTitulo}>Ventas {anio} · {t.mon}</div>
-                <div style={styles.kpiValor}>{simbolo(t.mon)} {money(t.total)}</div>
-                <div style={styles.kpiDetalle}>
-                  IGV {simbolo(t.mon)} {money(t.igv)} · {t.comprobantes.toLocaleString("es-PE")} comprobantes
+            {totalesPorMoneda.flatMap((t) => {
+              const periodoTxt = mesSel ? `${MESES[Number(mesSel.slice(4)) - 1]} ${mesSel.slice(0, 4)}` : String(anio);
+              return [
+                igvModo !== "sin" && (
+                <div key={`${t.mon}-con`} style={{ ...styles.kpi, ...styles.kpiConIgv }}>
+                  <div style={styles.kpiTitulo}>Ventas {periodoTxt} · {t.mon}{igvModo === "ambos" ? " · con IGV" : ""}</div>
+                  <div style={styles.kpiValor}>{simbolo(t.mon)} {money(t.total)}</div>
+                  <div style={styles.kpiDetalle}>
+                    IGV {simbolo(t.mon)} {money(t.igv)} · {t.comprobantes.toLocaleString("es-PE")} comprobantes
+                  </div>
                 </div>
-              </div>
-            ))}
-            {mesTop && mesTop.total > 0 && (
+                ),
+                igvModo !== "con" && (
+                <div key={`${t.mon}-sin`} style={{ ...styles.kpi, ...styles.kpiSinIgv }}>
+                  <div style={styles.kpiTitulo}>Ventas {periodoTxt} · {t.mon}{igvModo === "ambos" ? " · sin IGV" : ""}</div>
+                  <div style={styles.kpiValor}>{simbolo(t.mon)} {money(t.total - t.igv)}</div>
+                  <div style={styles.kpiDetalle}>Total menos IGV · {t.comprobantes.toLocaleString("es-PE")} comprobantes</div>
+                </div>
+                ),
+              ];
+            })}
+            {!mesSel && mesTop && mesTop.total > 0 && (
               <div style={styles.kpi}>
                 <div style={styles.kpiTitulo}>Mes más alto · {moneda}</div>
                 <div style={styles.kpiValor}>{mesTop.mes}</div>
-                <div style={styles.kpiDetalle}>{simbolo(moneda)} {money(mesTop.total)}</div>
+                <div style={styles.kpiDetalle}>{simbolo(moneda)} {money(igvModo === "sin" ? mesTop.totalSinIgv : mesTop.total)} {igvModo === "ambos" ? "· con IGV" : ""}</div>
               </div>
             )}
           </div>
@@ -367,19 +437,21 @@ export default function SunatVentasResumen() {
 
           {vista === "ventas" && (
           <section style={styles.section}>
-            <h2 style={styles.heading}>Ventas por periodo · {moneda}</h2>
-            <p style={styles.totalLinea}>
-              <strong>Total general:</strong> Afecto {money(totalMoneda.afecto)} · Inafecto {money(totalMoneda.inafecto)} · IGV {money(totalMoneda.igv)} ·
-              Otros {money(totalMoneda.otros)} · <strong>Total {simbolo(moneda)} {money(totalMoneda.total)}</strong>
-            </p>
-            <div style={{ height: 240, marginBottom: 12 }}>
+            <h2 style={styles.heading}>Ventas por periodo · {todas ? "todas las monedas" : moneda}</h2>
+            {igvModo === "ambos" && <p style={styles.hint}>El gráfico muestra los valores con IGV; la tabla y los totales muestran ambos.</p>}
+            <div style={{ height: 280, marginBottom: 12 }}>
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={filasMes.map((f, i) => ({ mes: MESES_CORTO[i], total: f.total }))}>
+                <BarChart data={mensualMoneda} margin={{ top: 18 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e5e9f0" />
                   <XAxis dataKey="mes" />
-                  <YAxis tickFormatter={(v: number) => (Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`)} />
-                  <Tooltip formatter={(v) => `${simbolo(moneda)} ${money(Number(v))}`} />
-                  <Bar dataKey="total" name={`Total ${moneda}`} fill="#1f6f8b" radius={[3, 3, 0, 0]} />
+                  <YAxis tickFormatter={abrevia} />
+                  <Tooltip formatter={fmtTip} />
+                  {todas && <Legend />}
+                  {monedasSel.map((mon) => (
+                    <Bar key={mon} dataKey={mon} name={mon} fill={colorMoneda(mon)} radius={[3, 3, 0, 0]}>
+                      <LabelList dataKey={mon} position="top" formatter={etiqueta(mon)} style={{ fontSize: 10 }} />
+                    </Bar>
+                  ))}
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -400,7 +472,7 @@ export default function SunatVentasResumen() {
           {vista === "clientes" && (
           <section style={styles.section}>
             <h2 style={styles.heading}>
-              Ventas por cliente · {moneda} · {mesSel ? `${MESES[Number(mesSel.slice(4)) - 1]} ${mesSel.slice(0, 4)}` : `todo ${anio}`}
+              Ventas por cliente · {todas ? "todas las monedas" : moneda} · {mesSel ? `${MESES[Number(mesSel.slice(4)) - 1]} ${mesSel.slice(0, 4)}` : `todo ${anio}`}
             </h2>
             <DataGridPro<FilaCliente>
               dataSource={filasCliente}
@@ -408,7 +480,7 @@ export default function SunatVentasResumen() {
               keyExpr="clave"
               height={520}
               exportFileName={`ventas_clientes_${mesSel || anio}_${moneda}`}
-              noDataText="Sin clientes en esta moneda."
+              noDataText="Sin clientes."
             />
           </section>
           )}
@@ -424,37 +496,52 @@ export default function SunatVentasResumen() {
               {!docsLoading && docsGrafico.length > 0 && (
                 <div style={styles.graficos}>
                   <div style={styles.grafico}>
-                    <h3 style={styles.subheading}>Ventas por mes y empresa · {moneda}</h3>
+                    <h3 style={styles.subheading}>{todas ? "Ventas por mes y moneda" : `Ventas por mes y empresa · ${moneda}`}{igvModo === "ambos" ? " · con IGV" : ""}</h3>
                     <ResponsiveContainer width="100%" height={280}>
-                      <BarChart data={mensualEmpresa}>
+                      <BarChart data={mensualEmpresa} margin={{ top: 18 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e5e9f0" />
                         <XAxis dataKey="mes" />
                         <YAxis tickFormatter={abrevia} />
-                        <Tooltip formatter={(v) => `${simbolo(moneda)} ${money(Number(v))}`} />
+                        <Tooltip formatter={fmtTip} />
                         <Legend />
-                        {empresasGrafico.map((e, i) => (
-                          <Bar key={e} dataKey={e} stackId="emp" fill={COLORES_EMPRESA[i % COLORES_EMPRESA.length]} />
-                        ))}
+                        {todas
+                          ? monedasSel.map((mon) => (
+                              <Bar key={mon} dataKey={mon} name={mon} fill={colorMoneda(mon)}>
+                                <LabelList dataKey={mon} position="top" formatter={etiqueta(mon)} style={{ fontSize: 10 }} />
+                              </Bar>
+                            ))
+                          : empresasGrafico.map((e, i) => (
+                              <Bar key={e} dataKey={e} stackId="emp" fill={COLORES_EMPRESA[i % COLORES_EMPRESA.length]} />
+                            ))}
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
                   <div style={styles.grafico}>
-                    <h3 style={styles.subheading}>Top 10 clientes del año · {moneda}</h3>
-                    <ResponsiveContainer width="100%" height={280}>
-                      <BarChart data={topClientes} layout="vertical" margin={{ left: 20 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e5e9f0" />
-                        <XAxis type="number" tickFormatter={abrevia} />
-                        <YAxis type="category" dataKey="cliente" width={190} tick={{ fontSize: 11 }} />
-                        <Tooltip formatter={(v) => `${simbolo(moneda)} ${money(Number(v))}`} />
-                        <Bar dataKey="total" name={`Total ${moneda}`} fill="#1f6f8b" radius={[0, 3, 3, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <h3 style={styles.subheading}>Top 5 clientes {mesSel ? `de ${MESES[Number(mesSel.slice(4)) - 1]}` : "del año"} · {todas ? "por moneda" : moneda}{igvModo === "ambos" ? " · con IGV" : ""}</h3>
+                    <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, topClientes.length)}, minmax(0, 1fr))`, gap: 12 }}>
+                      {topClientes.map((t) => (
+                        <div key={t.mon}>
+                          {todas && <div style={{ ...styles.subheading, color: colorMoneda(t.mon), margin: "0 0 4px" }}>{t.mon}</div>}
+                          <ResponsiveContainer width="100%" height={Math.max(150, t.filas.length * 34 + 30)}>
+                            <BarChart data={t.filas} layout="vertical" margin={{ left: 0, right: 56 }}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#e5e9f0" />
+                              <XAxis type="number" tickFormatter={abrevia} hide />
+                              <YAxis type="category" dataKey="cliente" width={todas ? 120 : 190} tick={{ fontSize: 10 }} />
+                              <Tooltip formatter={(v) => `${simbolo(t.mon)} ${money(Number(v))}`} />
+                              <Bar dataKey="total" name={t.mon} fill={colorMoneda(t.mon)} radius={[0, 3, 3, 0]}>
+                                <LabelList dataKey="total" position="right" formatter={etiqueta(t.mon)} style={{ fontSize: 10 }} />
+                              </Bar>
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
-              <p style={styles.hint}>Los gráficos usan la moneda y la empresa elegidas arriba; el filtro Mes no los afecta.</p>
+              <p style={styles.hint}>Los gráficos usan la moneda y la empresa elegidas arriba; con TODOS cada moneda va por separado con su monto (nunca se suman ni se convierten); el Top 5 muestra una moneda frente a la otra. El filtro Mes aplica a los dos gráficos: con un mes elegido solo se muestra ese mes.</p>
               {docsError && <p role="alert" style={styles.error}>{docsError}</p>}
-              <DataGridPro<SunatDocumentoDetalle & { mes: string }>
+              <DataGridPro<FilaDoc>
                 dataSource={docsMoneda}
                 columns={columnasDoc}
                 keyExpr="carSunat"
@@ -483,6 +570,8 @@ const styles = {
   kpis: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16, marginBottom: 20 },
   kpi: { background: "#fff", border: "1px solid #d8dee8", borderRadius: 8, padding: 16 },
   kpiActivo: { borderColor: "#1f6f8b", boxShadow: "0 0 0 1px #1f6f8b" },
+  kpiConIgv: { background: "#e6f1f6", borderColor: "#1f6f8b" },   // azul claro: ventas con IGV
+  kpiSinIgv: { background: "#fdf1e0", borderColor: "#e08a1e" },   // ámbar claro: ventas sin IGV
   kpiTitulo: { color: "#64748b", fontSize: 13 },
   kpiValor: { color: "#1f3b57", fontSize: 24, fontWeight: 700, margin: "4px 0" },
   kpiDetalle: { color: "#40566d", fontSize: 13 },
