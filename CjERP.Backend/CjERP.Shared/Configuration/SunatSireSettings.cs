@@ -16,9 +16,50 @@ public sealed class SunatSireSettings
     /// <summary>"CLAVE" de la aplicacion registrada en SOL > Credenciales de API SUNAT.</summary>
     public string ClientSecret { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Empresas ADICIONALES a la principal (la de las claves planas de arriba). Cada una con su propio usuario SOL y su propio
+    /// ID/CLAVE de API (se generan en SOL por RUC). Railway: Sunat__Empresas__0__Ruc, Sunat__Empresas__0__UsuarioSol, ...__ClaveSol, ...__ClientId, ...__ClientSecret
+    /// (siguiente empresa: __1__). Local: dotnet user-secrets Sunat:Empresas:0:Ruc, etc.
+    /// </summary>
+    public List<SunatSireEmpresaSettings> Empresas { get; set; } = new();
+
+    /// <summary>Empresas a procesar: la principal (si tiene RUC) y las adicionales, sin repetir RUC.</summary>
+    public List<SunatSireEmpresaSettings> ObtenerEmpresas()
+    {
+        var lista = new List<SunatSireEmpresaSettings>();
+        if (!string.IsNullOrWhiteSpace(Ruc))
+        {
+            lista.Add(new SunatSireEmpresaSettings { Ruc = Ruc, UsuarioSol = UsuarioSol, ClaveSol = ClaveSol, ClientId = ClientId, ClientSecret = ClientSecret });
+        }
+
+        foreach (var e in Empresas)
+        {
+            if (!string.IsNullOrWhiteSpace(e.Ruc) && !lista.Any(x => string.Equals(x.Ruc.Trim(), e.Ruc.Trim(), StringComparison.Ordinal)))
+            {
+                lista.Add(e);
+            }
+        }
+
+        return lista;
+    }
+
     public string SeguridadBaseUrl { get; set; } = "https://api-seguridad.sunat.gob.pe";
     public string ApiBaseUrl { get; set; } = "https://api-sire.sunat.gob.pe";
     /// <summary>Segundos maximos esperando que SUNAT termine de generar el archivo (ticket).</summary>
     public int EsperaMaximaSegundos { get; set; } = 240;
     public int IntervaloConsultaSegundos { get; set; } = 5;
+}
+
+/// <summary>Credenciales SIRE de una empresa (un RUC). Nunca en appsettings.</summary>
+public sealed class SunatSireEmpresaSettings
+{
+    public string Ruc { get; set; } = string.Empty;
+    public string UsuarioSol { get; set; } = string.Empty;
+    public string ClaveSol { get; set; } = string.Empty;
+    public string ClientId { get; set; } = string.Empty;
+    public string ClientSecret { get; set; } = string.Empty;
+
+    public bool Completa =>
+        !string.IsNullOrWhiteSpace(Ruc) && !string.IsNullOrWhiteSpace(UsuarioSol) && !string.IsNullOrWhiteSpace(ClaveSol) &&
+        !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
 }

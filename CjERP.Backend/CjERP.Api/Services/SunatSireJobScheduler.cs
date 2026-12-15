@@ -13,7 +13,9 @@ public interface ISunatSireJobScheduler
     Task ReprogramarAsync(CancellationToken cancellationToken = default);
     Task<SunatSireJobConfigDto> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default);
     Task ActualizarConfiguracionAsync(SunatSireJobConfigUpdateDto request, string usuario, CancellationToken cancellationToken = default);
-    string EncolarEjecucionManual(string usuario, string? periodo);
+    string EncolarEjecucionManual(string usuario, string? periodo, string? ruc = null);
+    /// <summary>RUC de las empresas con credenciales (solo RUC y si están completas; nunca claves).</summary>
+    IReadOnlyList<(string Ruc, bool Completa)> ObtenerEmpresas();
 }
 
 public sealed class SunatSireJobScheduler : ISunatSireJobScheduler
@@ -62,9 +64,7 @@ public sealed class SunatSireJobScheduler : ISunatSireJobScheduler
     {
         var config = await _repository.ObtenerConfiguracionAsync(cancellationToken) ?? new SunatSireJobConfigDto();
         config.CredencialesConfiguradas =
-            !string.IsNullOrWhiteSpace(_settings.Ruc) && !string.IsNullOrWhiteSpace(_settings.UsuarioSol) &&
-            !string.IsNullOrWhiteSpace(_settings.ClaveSol) && !string.IsNullOrWhiteSpace(_settings.ClientId) &&
-            !string.IsNullOrWhiteSpace(_settings.ClientSecret);
+            _settings.ObtenerEmpresas().Any(e => e.Completa);
         return config;
     }
 
@@ -88,6 +88,9 @@ public sealed class SunatSireJobScheduler : ISunatSireJobScheduler
         await ReprogramarAsync(cancellationToken);
     }
 
-    public string EncolarEjecucionManual(string usuario, string? periodo) =>
-        _backgroundJobClient.Enqueue<SunatSireJob>(job => job.EjecutarManualAsync(usuario, periodo));
+    public string EncolarEjecucionManual(string usuario, string? periodo, string? ruc = null) =>
+        _backgroundJobClient.Enqueue<SunatSireJob>(job => job.EjecutarManualAsync(usuario, periodo, ruc));
+
+    public IReadOnlyList<(string Ruc, bool Completa)> ObtenerEmpresas() =>
+        _settings.ObtenerEmpresas().Select(e => (e.Ruc.Trim(), e.Completa)).ToList();
 }

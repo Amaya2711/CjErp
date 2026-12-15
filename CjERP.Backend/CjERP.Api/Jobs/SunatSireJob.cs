@@ -19,5 +19,5 @@ public sealed class SunatSireJob
 
     [DisableConcurrentExecution(3600)]
     [AutomaticRetry(Attempts = 0)]
-    public Task EjecutarManualAsync(string usuario, string? periodo) => _service.EjecutarAsync("MANUAL", usuario, periodo);
+    public Task EjecutarManualAsync(string usuario, string? periodo, string? ruc = null) => _service.EjecutarAsync("MANUAL", usuario, periodo, ruc, CancellationToken.None);
 }

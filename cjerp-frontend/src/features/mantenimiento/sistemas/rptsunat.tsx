@@ -5,10 +5,12 @@ import type { GridColumn } from "../../../components/datagrid/types";
 import {
   sunatSireService,
   type SunatSireConfig,
+  type SunatSireEmpresa,
   type SunatSireLog,
   type SunatSirePruebaResultado,
 } from "../../../api/sunatSireService";
 import { getHttpErrorMessage } from "../../../utils/httpError";
+import { getConstantesPorCampo } from "../../../api/constantesService";
 import SunatVentasResumen from "./SunatVentasResumen";
 import SunatCotejoPeriodo from "./SunatCotejoPeriodo";
 
@@ -16,6 +18,7 @@ type HistorialRow = {
   id: number;
   fecha: string;
   tipo: string;
+  empresa: string;
   periodos: string;
   registros: number;
   nuevos: number;
@@ -48,6 +51,8 @@ export default function RptSunatPage() {
   const [mes, setMes] = useState(mesActual());
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [empresas, setEmpresas] = useState<Array<SunatSireEmpresa & { nombre: string }>>([]);
+  const [ruc, setRuc] = useState(""); // "" = todas las empresas
   const [prueba, setPrueba] = useState<SunatSirePruebaResultado | null>(null);
   const [tab, setTab] = useState<"descarga" | "resumen" | "cotejo">("descarga");
 
@@ -62,6 +67,30 @@ export default function RptSunatPage() {
     const [c, h] = await Promise.all([sunatSireService.obtenerConfiguracion(), sunatSireService.obtenerHistorial()]);
     applyData(c, h);
   }, [applyData]);
+
+  // Empresas con credenciales en el servidor; el nombre sale de Constante EMPRESA_cj (Adicional = RUC, ValorIni = nombre).
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([sunatSireService.obtenerEmpresas(), getConstantesPorCampo("EMPRESA_cj").catch(() => [])])
+      .then(([lista, constantes]) => {
+        if (cancelled) return;
+        setEmpresas(
+          lista.map((e) => ({
+            ...e,
+            nombre: constantes.find((c) => String(c.adicional ?? "").trim() === e.ruc)?.valorIni?.trim() || "",
+          })),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const nombreEmpresa = (r: string) => {
+    const e = empresas.find((x) => x.ruc === r);
+    return e ? `${e.nombre ? `${e.nombre} · ` : ""}${e.ruc}` : r;
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -81,7 +110,7 @@ export default function RptSunatPage() {
     setBusy(true);
     try {
       await sunatSireService.actualizarConfiguracion({ activo: active, horaEjecucion: time });
-      setMessage(active ? "Configuración guardada. El job descargará de SUNAT todos los días a la hora programada." : "Configuración guardada. El job quedó inactivo.");
+      setMessage(active ? "Configuración guardada. El job descargará de SUNAT (todas las empresas configuradas) todos los días a la hora programada." : "Configuración guardada. El job quedó inactivo.");
       await reload();
     } catch (error) {
       setMessage(getHttpErrorMessage(error, "No se pudo guardar la configuración."));
@@ -94,9 +123,9 @@ export default function RptSunatPage() {
     const periodo = aPeriodo(mes) ?? aPeriodo(mesActual())!;
     setBusy(true);
     setPrueba(null);
-    setMessage(`Consultando a SUNAT el periodo ${periodo} (sin grabar)… puede tardar hasta 1 minuto.`);
+    setMessage(`Consultando a SUNAT el periodo ${periodo} de ${ruc ? nombreEmpresa(ruc) : "la empresa principal"} (sin grabar)… puede tardar hasta 1 minuto.`);
     try {
-      const result = await sunatSireService.probarVentas(periodo);
+      const result = await sunatSireService.probarVentas(periodo, ruc || undefined);
       setPrueba(result);
       setMessage(`Conexión con SUNAT correcta. Periodo ${result.periodo}: ${result.totalFilas} comprobantes (${result.nuevos} nuevos, ${result.yaExisten} ya cargados). No se grabó nada.`);
     } catch (error) {
@@ -110,7 +139,7 @@ export default function RptSunatPage() {
     const periodo = aPeriodo(mes);
     if (
       !window.confirm(
-        `Se descargará de SUNAT el periodo ${periodo ?? "actual"} y se GRABARÁN en el sistema los comprobantes de venta que aún no estén cargados (no se duplican ni se modifican los existentes). ¿Desea continuar?`,
+        `Se descargará de SUNAT el periodo ${periodo ?? "actual"} de ${ruc ? nombreEmpresa(ruc) : empresas.length > 1 ? "TODAS las empresas configuradas" : "la empresa configurada"} y se GRABARÁN en el sistema los comprobantes de venta que aún no estén cargados (no se duplican ni se modifican los existentes). ¿Desea continuar?`,
       )
     ) {
       return;
@@ -118,7 +147,7 @@ export default function RptSunatPage() {
 
     setBusy(true);
     try {
-      const result = await sunatSireService.ejecutar(periodo);
+      const result = await sunatSireService.ejecutar(periodo, ruc || undefined);
       const previousTop = history[0]?.id ?? 0;
       setMessage(`Proceso encolado (${result.jobId}). Esperando que el servidor lo ejecute…`);
       // El job corre en segundo plano: se consulta el historial hasta que aparezca la ejecución nueva (hasta 6 min).
@@ -149,12 +178,26 @@ export default function RptSunatPage() {
     }
   };
 
+  // El historial no guarda la empresa: el RUC va al inicio de cada línea del resultado ("20524278601 202612: ...").
+  // Sin RUC (ejecuciones anteriores a tener varias empresas) = la empresa principal.
+  const empresaDe = useCallback(
+    (item: SunatSireLog) => {
+      const texto = `${item.mensaje ?? ""}\n${item.detalleError ?? ""}`;
+      const rucs = Array.from(new Set(Array.from(texto.matchAll(/(?:^|\n|\| )(\d{11}) \d{6}:/g)).map((m) => m[1])));
+      if (rucs.length === 0) return empresas[0] ? nombreEmpresa(empresas[0].ruc) : "";
+      return rucs.map(nombreEmpresa).join(", ");
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [empresas],
+  );
+
   const rows = useMemo<HistorialRow[]>(
     () =>
       history.map((item) => ({
         id: item.id,
         fecha: item.fechaInicioEjecucion,
         tipo: item.tipoEjecucion,
+        empresa: empresaDe(item),
         periodos: item.periodos,
         registros: item.cantidadRegistros,
         nuevos: item.cantidadNuevos,
@@ -166,13 +209,14 @@ export default function RptSunatPage() {
         mensaje: item.mensaje ?? "",
         detalleError: item.detalleError ?? "",
       })),
-    [history],
+    [history, empresaDe],
   );
 
   const columns = useMemo<GridColumn<HistorialRow>[]>(
     () => [
       { dataField: "fecha", caption: "Fecha", dataType: "datetime", width: 160, sortOrder: "desc" },
       { dataField: "tipo", caption: "Tipo", width: 100 },
+      { dataField: "empresa", caption: "Empresa", width: 230 },
       { dataField: "periodos", caption: "Periodos", width: 120 },
       { dataField: "registros", caption: "Comprobantes", dataType: "number", width: 110 },
       { dataField: "nuevos", caption: "Nuevos", dataType: "number", width: 80 },
@@ -212,6 +256,7 @@ export default function RptSunatPage() {
           <p><strong>Origen:</strong> API SIRE de SUNAT, Registro de Ventas (RVIE) · propuesta del periodo</p>
           <p><strong>Destino:</strong> Documentos por cobrar (<code>CxcDocumentos</code>), sin duplicar por CAR SUNAT</p>
           <p><strong>Credenciales en el servidor:</strong> {config ? (config.credencialesConfiguradas ? "Configuradas" : "FALTAN (Sunat__Ruc, UsuarioSol, ClaveSol, ClientId, ClientSecret)") : "…"}</p>
+          <p><strong>Empresas:</strong> {empresas.length ? empresas.map((e) => nombreEmpresa(e.ruc)).join(" · ") : "…"}</p>
           <p><strong>Estado:</strong> {config?.activo ? "ACTIVO" : "INACTIVO"}</p>
           <p><strong>Horario:</strong> {config?.horaEjecucion || "06:00"} - Perú (diario)</p>
           <p><strong>Último resultado:</strong> {config?.ultimoEstado || "Pendiente"}</p>
@@ -236,6 +281,17 @@ export default function RptSunatPage() {
 
         <section style={styles.section}>
           <h2 style={styles.heading}>Ejecución manual</h2>
+          <label style={styles.label}>
+            Empresa
+            <select value={ruc} onChange={(event) => setRuc(event.target.value)}>
+              <option value="">{empresas.length > 1 ? "Todas las empresas (Descargar y grabar) / principal (Probar)" : "Empresa configurada"}</option>
+              {empresas.map((e) => (
+                <option key={e.ruc} value={e.ruc} disabled={!e.completa}>
+                  {nombreEmpresa(e.ruc)}{e.completa ? "" : " (credenciales incompletas)"}
+                </option>
+              ))}
+            </select>
+          </label>
           <label style={styles.label}>
             Periodo
             <input type="month" value={mes} onChange={(event) => setMes(event.target.value)} />

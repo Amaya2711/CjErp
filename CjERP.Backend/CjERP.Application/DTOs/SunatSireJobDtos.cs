@@ -27,6 +27,8 @@ public sealed class SunatSireJobEjecutarDto
 {
     /// <summary>Periodo yyyyMM opcional. Vacío = periodo actual (y el anterior durante los primeros días del mes).</summary>
     public string? Periodo { get; set; }
+    /// <summary>RUC de una sola empresa; vacío = todas las configuradas.</summary>
+    public string? Ruc { get; set; }
 }
 
 public sealed class SunatSireJobLogDto

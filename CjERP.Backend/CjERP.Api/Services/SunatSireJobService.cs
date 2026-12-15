@@ -5,6 +5,8 @@ using CjERP.Api.Jobs;
 using CjERP.Application.DTOs;
 using CjERP.Application.Interfaces.Repositories;
 using CjERP.Application.Interfaces.Services;
+using CjERP.Shared.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace CjERP.Api.Services;
 
@@ -14,6 +16,7 @@ public interface ISunatSireJobService
         string tipoEjecucion,
         string? usuario,
         string? periodo = null,
+        string? ruc = null,
         CancellationToken cancellationToken = default);
 }
 
@@ -33,13 +36,16 @@ public sealed class SunatSireJobService : ISunatSireJobService
     private readonly ICxcCargaService _cxcCarga;
     private readonly ISunatSireJobRepository _repository;
     private readonly ILogger<SunatSireJobService> _logger;
+    private readonly SunatSireSettings _settings;
 
     public SunatSireJobService(
         ISunatSireClient sire,
         ICxcCargaService cxcCarga,
         ISunatSireJobRepository repository,
-        ILogger<SunatSireJobService> logger)
+        ILogger<SunatSireJobService> logger,
+        IOptions<SunatSireSettings> settings)
     {
+        _settings = settings.Value;
         _sire = sire;
         _cxcCarga = cxcCarga;
         _repository = repository;
@@ -50,10 +56,22 @@ public sealed class SunatSireJobService : ISunatSireJobService
         string tipoEjecucion,
         string? usuario,
         string? periodo = null,
+        string? ruc = null,
         CancellationToken cancellationToken = default)
     {
         var tipo = string.IsNullOrWhiteSpace(tipoEjecucion) ? "AUTOMATICO" : tipoEjecucion.Trim().ToUpperInvariant();
         var periodos = ResolverPeriodos(periodo);
+        // Una pasada por empresa (RUC) configurada. Sin ninguna, una pasada con la principal para que informe qué falta.
+        var configuradas = _settings.ObtenerEmpresas().Select(e => e.Ruc.Trim()).ToList();
+        var empresas = string.IsNullOrWhiteSpace(ruc) ? configuradas : configuradas.Where(r => r == ruc.Trim()).ToList();
+        if (!string.IsNullOrWhiteSpace(ruc) && empresas.Count == 0)
+        {
+            throw new ArgumentException($"El RUC {ruc.Trim()} no tiene credenciales SUNAT configuradas.");
+        }
+
+        if (empresas.Count == 0) empresas.Add(string.Empty);
+        var multiple = configuradas.Count > 1 || !string.IsNullOrWhiteSpace(ruc);
+        var total = empresas.Count * periodos.Count;
         var stopwatch = Stopwatch.StartNew();
         var log = new SunatSireJobLogDto
         {
@@ -62,21 +80,26 @@ public sealed class SunatSireJobService : ISunatSireJobService
             Estado = "INICIADO",
             FechaInicioEjecucion = DateTimeOffset.UtcNow,
             Usuario = usuario,
-            Mensaje = "Descarga SIRE iniciada."
+            Mensaje = multiple
+                ? string.Join(" | ", empresas.SelectMany(e => periodos.Select(p => $"{e} {p}: en proceso")))
+                : "Descarga SIRE iniciada."
         };
         var logId = await _repository.IniciarLogAsync(log, cancellationToken);
         _logger.LogInformation("Iniciando descarga SIRE de SUNAT. Periodos={Periodos}, Tipo={Tipo}, Usuario={Usuario}", log.Periodos, tipo, usuario);
 
         var fallos = new List<string>();
         var resumen = new List<string>();
+
+        foreach (var rucEmp in empresas)
         foreach (var per in periodos)
         {
+            var etiqueta = multiple ? $"{rucEmp} {per}" : per;
             try
             {
-                var archivo = await _sire.DescargarPropuestaVentasAsync(per, cancellationToken);
+                var archivo = await _sire.DescargarPropuestaVentasAsync(per, rucEmp.Length > 0 ? rucEmp : null, cancellationToken);
                 var r = await _cxcCarga.CargarSireAsync(new CxcCargaSireRequestDto
                 {
-                    NombreArchivo = $"SIRE_API_{per}_{archivo.NumTicket}.txt",
+                    NombreArchivo = multiple ? $"SIRE_API_{rucEmp}_{per}_{archivo.NumTicket}.txt" : $"SIRE_API_{per}_{archivo.NumTicket}.txt",
                     Contenido = archivo.Contenido,
                     SoloAnalizar = false
                 }, usuario ?? "SISTEMA", cancellationToken);
@@ -85,7 +108,7 @@ public sealed class SunatSireJobService : ISunatSireJobService
                 log.CantidadNuevos += r.Insertados;
                 log.CantidadExistentes += r.YaExisten + r.RepetidosEnArchivo;
                 log.CantidadInvalidos += r.Invalidos;
-                resumen.Add($"{per}: {r.TotalFilas} filas, {r.Insertados} nuevas, {r.YaExisten} ya cargadas, {r.Invalidos} invalidas");
+                resumen.Add($"{etiqueta}: {r.TotalFilas} filas, {r.Insertados} nuevas, {r.YaExisten} ya cargadas, {r.Invalidos} invalidas");
             }
             catch (OperationCanceledException)
             {
@@ -93,13 +116,13 @@ public sealed class SunatSireJobService : ISunatSireJobService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning("Descarga SIRE del periodo {Periodo} fallo: {Mensaje}", per, ex.Message);
-                fallos.Add($"{per}: {ex.Message}");
+                _logger.LogWarning("Descarga SIRE {Etiqueta} fallo: {Mensaje}", etiqueta, ex.Message);
+                fallos.Add($"{etiqueta}: {ex.Message}");
             }
         }
 
         stopwatch.Stop();
-        log.Estado = fallos.Count == 0 ? "COMPLETADO" : fallos.Count == periodos.Count ? "ERROR" : "CON_ERRORES";
+        log.Estado = fallos.Count == 0 ? "COMPLETADO" : fallos.Count == total ? "ERROR" : "CON_ERRORES";
         log.FechaFinEjecucion = DateTimeOffset.UtcNow;
         log.DuracionSegundos = (int)stopwatch.Elapsed.TotalSeconds;
         log.Mensaje = Truncar(string.Join(" | ", resumen.Count > 0 ? resumen : new List<string> { "Sin periodos procesados." }));

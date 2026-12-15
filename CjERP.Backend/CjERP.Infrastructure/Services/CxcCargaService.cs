@@ -343,22 +343,20 @@ ORDER BY d.Periodo, SUM(d.TotalCp) DESC;";
     }
 
     /// <summary>
-    /// Empresa del grupo según Constante RANGO_VTA (ValorIni = empresa, ValorFin = 'desde-hasta' del NroCp, Detalle = año, Adicional = serie opcional; script Reportes/09).
-    /// Sin rango que cubra el comprobante: 'SIN CLASIFICAR'. OUTER APPLY para poder agrupar por la columna resultante.
+    /// Empresa identificada por el RUC del emisor que trae el SIRE (CxcDocumentos.RucEmisor). Un solo nombre de referencia por RUC:
+    /// Constante EMPRESA_cj (Adicional = RUC, ValorIni = nombre) y, si no está, la razón social más reciente de ese RUC.
+    /// Sin RUC: 'SIN CLASIFICAR'. No se usa numeración de comprobantes.
     /// </summary>
     private static Task<(string Expr, string Join)> EmpresaSqlAsync(System.Data.Common.DbConnection connection, CancellationToken cancellationToken)
     {
         const string join = @"OUTER APPLY (
-    SELECT TOP (1) LTRIM(RTRIM(c.ValorIni)) AS Empresa
-    FROM dbo.Constante c
-    CROSS APPLY (SELECT TRY_CONVERT(bigint, LEFT(c.ValorFin, CASE WHEN CHARINDEX('-', c.ValorFin) > 1 THEN CHARINDEX('-', c.ValorFin) - 1 ELSE 0 END)) AS Desde,
-                        TRY_CONVERT(bigint, NULLIF(SUBSTRING(c.ValorFin, CHARINDEX('-', c.ValorFin) + 1, 20), '')) AS Hasta) r
-    WHERE c.Campo = 'RANGO_VTA' AND LTRIM(RTRIM(c.Detalle)) = LEFT(d.Periodo, 4)
-      AND (NULLIF(LTRIM(RTRIM(c.Adicional)), '') IS NULL OR LTRIM(RTRIM(c.Adicional)) = d.SerieCp)   -- Adicional = serie (opcional)
-      AND r.Desde IS NOT NULL AND TRY_CONVERT(bigint, d.NroCp) >= r.Desde
-      AND (r.Hasta IS NULL OR TRY_CONVERT(bigint, d.NroCp) <= r.Hasta)
-    ORDER BY r.Desde DESC) ce";
-        return Task.FromResult(("ISNULL(ce.Empresa, 'SIN CLASIFICAR')", join));
+    SELECT COALESCE(
+        (SELECT TOP (1) NULLIF(LTRIM(RTRIM(c.ValorIni)), '') FROM dbo.Constante c
+          WHERE c.Campo = 'EMPRESA_cj' AND LTRIM(RTRIM(c.Adicional)) = LTRIM(RTRIM(d.RucEmisor)) ORDER BY c.Correlativo),
+        (SELECT TOP (1) NULLIF(LTRIM(RTRIM(x.RazonSocialEmisor)), '') FROM dbo.CxcDocumentos x
+          WHERE x.RucEmisor = d.RucEmisor AND NULLIF(LTRIM(RTRIM(x.RazonSocialEmisor)), '') IS NOT NULL ORDER BY x.FechaCarga DESC, x.IdDocumento DESC),
+        LTRIM(RTRIM(d.RucEmisor))) AS Empresa) ce";
+        return Task.FromResult(("ISNULL(NULLIF(ce.Empresa, ''), 'SIN CLASIFICAR')", join));
     }
 
     private static string NormalizarEncabezado(string value)

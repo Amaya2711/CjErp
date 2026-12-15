@@ -75,8 +75,22 @@ public sealed class SunatSireController : ControllerBase
             return BadRequest(new { success = false, message = "El periodo debe tener el formato yyyyMM (p. ej. 202612)." });
         }
 
-        var jobId = _scheduler.EncolarEjecucionManual(UsuarioActual(), periodo);
+        var ruc = string.IsNullOrWhiteSpace(request?.Ruc) ? null : request!.Ruc!.Trim();
+        if (ruc is not null && !_scheduler.ObtenerEmpresas().Any(e => e.Ruc == ruc))
+        {
+            return BadRequest(new { success = false, message = $"El RUC {ruc} no tiene credenciales SUNAT configuradas." });
+        }
+
+        var jobId = _scheduler.EncolarEjecucionManual(UsuarioActual(), periodo, ruc);
         return Accepted(new { success = true, accepted = true, jobId, message = "La descarga SIRE fue programada correctamente." });
+    }
+
+    /// <summary>Empresas (RUC) con credenciales SUNAT en el servidor, para elegir cuál descargar. No devuelve claves.</summary>
+    [HttpGet("empresas")]
+    public async Task<IActionResult> Empresas(CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        return Ok(new { success = true, data = _scheduler.ObtenerEmpresas().Select(e => new { ruc = e.Ruc, completa = e.Completa }) });
     }
 
     [HttpGet("historial")]
@@ -111,7 +125,7 @@ public sealed class SunatSireController : ControllerBase
     /// contra el SIRE. Se entrega en UTF-8 con BOM para que Excel respete las tildes.
     /// </summary>
     [HttpGet("descargar-propuesta")]
-    public async Task<IActionResult> DescargarPropuesta([FromQuery] string periodo, [FromQuery] string? libro, CancellationToken cancellationToken)
+    public async Task<IActionResult> DescargarPropuesta([FromQuery] string periodo, [FromQuery] string? libro, [FromQuery] string? ruc, CancellationToken cancellationToken)
     {
         if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
 
@@ -120,8 +134,8 @@ public sealed class SunatSireController : ControllerBase
             // libro = "compras" -> RCE; cualquier otro valor (o vacio) -> ventas (RVIE).
             var per = periodo?.Trim() ?? string.Empty;
             var archivo = string.Equals(libro?.Trim(), "compras", StringComparison.OrdinalIgnoreCase)
-                ? await _sire.DescargarPropuestaComprasAsync(per, cancellationToken)
-                : await _sire.DescargarPropuestaVentasAsync(per, cancellationToken);
+                ? await _sire.DescargarPropuestaComprasAsync(per, ruc, cancellationToken)
+                : await _sire.DescargarPropuestaVentasAsync(per, ruc, cancellationToken);
             var texto = System.Text.Encoding.UTF8.GetBytes(archivo.Contenido);
             var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(texto).ToArray();
             return File(bytes, "text/plain; charset=utf-8", string.IsNullOrWhiteSpace(archivo.NombreArchivo) ? $"SIRE_{archivo.Periodo}.txt" : archivo.NombreArchivo);
@@ -162,7 +176,7 @@ public sealed class SunatSireController : ControllerBase
 
         try
         {
-            var archivo = await _sire.DescargarPropuestaVentasAsync(request.Periodo?.Trim() ?? string.Empty, cancellationToken);
+            var archivo = await _sire.DescargarPropuestaVentasAsync(request.Periodo?.Trim() ?? string.Empty, request.Ruc, cancellationToken);
             var analisis = await _cxcCarga.CargarSireAsync(new CxcCargaSireRequestDto
             {
                 NombreArchivo = $"SIRE_API_{archivo.Periodo}_{archivo.NumTicket}.txt",

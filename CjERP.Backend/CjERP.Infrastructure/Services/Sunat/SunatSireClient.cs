@@ -27,6 +27,7 @@ public sealed class SunatSireClient : ISunatSireClient
     private readonly SunatSireSettings _settings;
     private readonly IMemoryCache _cache;
     private string _infoToken = string.Empty;
+    private SunatSireEmpresaSettings _emp = new();
 
     // Esperas ante 429/503 (SUNAT limita la frecuencia); se respeta Retry-After si viene.
     private static readonly int[] EsperasReintentoSegundos = { 15, 30, 60, 90 };
@@ -60,32 +61,48 @@ public sealed class SunatSireClient : ISunatSireClient
         }
     }
 
-    public Task<SunatSireArchivoDto> DescargarPropuestaVentasAsync(string periodo, CancellationToken cancellationToken = default)
+    public Task<SunatSireArchivoDto> DescargarPropuestaVentasAsync(string periodo, string? ruc = null, CancellationToken cancellationToken = default)
     {
         // Ventas (RVIE), manual v32 5.18: exportapropuesta.
         var ruta = $"{_settings.ApiBaseUrl.TrimEnd('/')}/v1/contribuyente/migeigv/libros/rvie/propuesta/web/propuesta/{periodo}/exportapropuesta?codTipoArchivo=0";
-        return DescargarPropuestaAsync(periodo, ruta, CodLibroRvie, "solicitud de propuesta de ventas (5.18)", cancellationToken);
+        return DescargarPropuestaAsync(periodo, ruta, CodLibroRvie, "solicitud de propuesta de ventas (5.18)", ruc, cancellationToken);
     }
 
-    public Task<SunatSireArchivoDto> DescargarPropuestaComprasAsync(string periodo, CancellationToken cancellationToken = default)
+    public Task<SunatSireArchivoDto> DescargarPropuestaComprasAsync(string periodo, string? ruc = null, CancellationToken cancellationToken = default)
     {
         // Compras (RCE), manual v29 5.34: exportacioncomprobantepropuesta (codOrigenEnvio=2 = servicio API).
         var ruta = $"{_settings.ApiBaseUrl.TrimEnd('/')}/v1/contribuyente/migeigv/libros/rce/propuesta/web/propuesta/{periodo}/exportacioncomprobantepropuesta?codTipoArchivo=0&codOrigenEnvio=2";
-        return DescargarPropuestaAsync(periodo, ruta, CodLibroRce, "solicitud de propuesta de compras (5.34)", cancellationToken);
+        return DescargarPropuestaAsync(periodo, ruta, CodLibroRce, "solicitud de propuesta de compras (5.34)", ruc, cancellationToken);
     }
 
-    private async Task<SunatSireArchivoDto> DescargarPropuestaAsync(string periodo, string rutaPropuesta, string codLibro, string paso, CancellationToken cancellationToken)
+    private async Task<SunatSireArchivoDto> DescargarPropuestaAsync(string periodo, string rutaPropuesta, string codLibro, string paso, string? ruc, CancellationToken cancellationToken)
     {
         if (!Regex.IsMatch(periodo ?? string.Empty, @"^\d{4}(0[1-9]|1[0-2])$"))
         {
             throw new ArgumentException("El periodo debe tener el formato yyyyMM (p. ej. 202612).");
         }
 
+        _emp = ResolverEmpresa(ruc);
         ValidarConfiguracion();
         var token = await ObtenerTokenAsync(cancellationToken);
 
         // Solicita la propuesta en TXT (codTipoArchivo=0) y devuelve el ticket.
-        using var docTicket = await GetJsonAsync(rutaPropuesta, token, cancellationToken, paso);
+        JsonDocument docTicket;
+        try
+        {
+            docTicket = await GetJsonAsync(rutaPropuesta, token, cancellationToken, paso);
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("HTTP 401"))
+        {
+            // Se vio un 401 pasajero con credenciales correctas: se pide un token nuevo y se reintenta UNA vez.
+            // Si vuelve a fallar, es un problema real de afiliación / permiso SIRE del usuario SOL.
+            _cache.Remove("sunat-sire-token-" + _emp.Ruc.Trim());
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            token = await ObtenerTokenAsync(cancellationToken);
+            docTicket = await GetJsonAsync(rutaPropuesta, token, cancellationToken, paso);
+        }
+
+        using var _ = docTicket;
         var numTicket = Texto(docTicket.RootElement, "numTicket");
         if (string.IsNullOrWhiteSpace(numTicket))
         {
@@ -112,14 +129,27 @@ public sealed class SunatSireClient : ISunatSireClient
         };
     }
 
+    /// <summary>Empresa por RUC; sin RUC, la principal. Si el RUC no está configurado, falla con un mensaje claro.</summary>
+    private SunatSireEmpresaSettings ResolverEmpresa(string? ruc)
+    {
+        var empresas = _settings.ObtenerEmpresas();
+        if (string.IsNullOrWhiteSpace(ruc))
+        {
+            return empresas.FirstOrDefault() ?? new SunatSireEmpresaSettings();
+        }
+
+        return empresas.FirstOrDefault(e => string.Equals(e.Ruc.Trim(), ruc.Trim(), StringComparison.Ordinal))
+               ?? throw new InvalidOperationException($"El RUC {ruc.Trim()} no tiene credenciales SUNAT configuradas.");
+    }
+
     private void ValidarConfiguracion()
     {
         var faltan = new List<string>();
-        if (string.IsNullOrWhiteSpace(_settings.Ruc)) faltan.Add("Sunat:Ruc");
-        if (string.IsNullOrWhiteSpace(_settings.UsuarioSol)) faltan.Add("Sunat:UsuarioSol");
-        if (string.IsNullOrWhiteSpace(_settings.ClaveSol)) faltan.Add("Sunat:ClaveSol");
-        if (string.IsNullOrWhiteSpace(_settings.ClientId)) faltan.Add("Sunat:ClientId");
-        if (string.IsNullOrWhiteSpace(_settings.ClientSecret)) faltan.Add("Sunat:ClientSecret");
+        if (string.IsNullOrWhiteSpace(_emp.Ruc)) faltan.Add("Sunat:Ruc");
+        if (string.IsNullOrWhiteSpace(_emp.UsuarioSol)) faltan.Add("Sunat:UsuarioSol");
+        if (string.IsNullOrWhiteSpace(_emp.ClaveSol)) faltan.Add("Sunat:ClaveSol");
+        if (string.IsNullOrWhiteSpace(_emp.ClientId)) faltan.Add("Sunat:ClientId");
+        if (string.IsNullOrWhiteSpace(_emp.ClientSecret)) faltan.Add("Sunat:ClientSecret");
         if (faltan.Count > 0)
         {
             throw new InvalidOperationException("Faltan credenciales de SUNAT en la configuracion: " + string.Join(", ", faltan) + ".");
@@ -130,23 +160,23 @@ public sealed class SunatSireClient : ISunatSireClient
     private async Task<string> ObtenerTokenAsync(CancellationToken ct)
     {
         // El token se reutiliza entre periodos (dura ~1 h) para no golpear la API de seguridad en cada descarga.
-        const string claveCache = "sunat-sire-token";
+        var claveCache = "sunat-sire-token-" + _emp.Ruc.Trim();
         if (_cache.TryGetValue(claveCache, out string? guardado) && !string.IsNullOrWhiteSpace(guardado))
         {
             return guardado;
         }
 
-        var url = $"{_settings.SeguridadBaseUrl.TrimEnd('/')}/v1/clientessol/{Uri.EscapeDataString(_settings.ClientId)}/oauth2/token/";
+        var url = $"{_settings.SeguridadBaseUrl.TrimEnd('/')}/v1/clientessol/{Uri.EscapeDataString(_emp.ClientId)}/oauth2/token/";
         using var resp = await EnviarAsync(() => new HttpRequestMessage(HttpMethod.Post, url)
         {
             Content = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["grant_type"] = "password",
                 ["scope"] = ScopeSire,
-                ["client_id"] = _settings.ClientId,
-                ["client_secret"] = _settings.ClientSecret,
-                ["username"] = _settings.Ruc.Trim() + _settings.UsuarioSol.Trim(),
-                ["password"] = _settings.ClaveSol
+                ["client_id"] = _emp.ClientId,
+                ["client_secret"] = _emp.ClientSecret,
+                ["username"] = _emp.Ruc.Trim() + _emp.UsuarioSol.Trim(),
+                ["password"] = _emp.ClaveSol
             })
         }, ct);
         var cuerpo = await resp.Content.ReadAsStringAsync(ct);
@@ -231,7 +261,7 @@ public sealed class SunatSireClient : ISunatSireClient
         var cuerpo = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
         {
-            if ((int)resp.StatusCode == 401) _cache.Remove("sunat-sire-token");
+            if ((int)resp.StatusCode == 401) _cache.Remove("sunat-sire-token-" + _emp.Ruc.Trim());
             var limite = (int)resp.StatusCode == 429
                 ? " SUNAT limita la frecuencia de consultas: espere unos minutos y reintente (los periodos ya grabados no se duplican)."
                 : string.Empty;

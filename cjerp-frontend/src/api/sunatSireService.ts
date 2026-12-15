@@ -99,6 +99,8 @@ export type SunatDocumentoDetalle = {
   fechaCarga: string;
 };
 
+export type SunatSireEmpresa = { ruc: string; completa: boolean };
+
 const BASE_URL = "/admin/sunat-sire";
 
 export const sunatSireService = {
@@ -109,8 +111,12 @@ export const sunatSireService = {
     return httpClient.put<void>(`${BASE_URL}/configuracion`, payload);
   },
   /** Encola la descarga real (graba). `periodo` yyyyMM opcional. */
-  ejecutar(periodo?: string) {
-    return httpClient.post<{ accepted: boolean; jobId: string }>(`${BASE_URL}/ejecutar`, { periodo: periodo || null });
+  ejecutar(periodo?: string, ruc?: string) {
+    return httpClient.post<{ accepted: boolean; jobId: string }>(`${BASE_URL}/ejecutar`, { periodo: periodo || null, ruc: ruc || null });
+  },
+  /** Empresas (RUC) con credenciales en el servidor. */
+  obtenerEmpresas() {
+    return httpClient.get<SunatSireEmpresa[]>(`${BASE_URL}/empresas`);
   },
   obtenerHistorial(top = 100) {
     return httpClient.get<SunatSireLog[]>(`${BASE_URL}/historial`, { params: { top } });
@@ -127,7 +133,7 @@ export const sunatSireService = {
     return httpClient.get<SunatVentasResumen>(`${BASE_URL}/resumen-ventas`, { params: { anio }, timeout: 30000 });
   },
   /** Descarga y ANALIZA el periodo sin grabar nada. */
-  probarVentas(periodo: string) {
-    return httpClient.post<SunatSirePruebaResultado>(`${BASE_URL}/probar-ventas`, { periodo });
+  probarVentas(periodo: string, ruc?: string) {
+    return httpClient.post<SunatSirePruebaResultado>(`${BASE_URL}/probar-ventas`, { periodo, ruc: ruc || null }, { timeout: 300000 });
   },
 };
