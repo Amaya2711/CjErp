@@ -87,7 +87,8 @@ export default function SunatVentasResumen() {
   }, [anio, cargar]);
 
   // Mes elegido (yyyyMM; "" = todo el año): filtra KPIs, resumen por cliente, consolidado y Top 5.
-  const [mesSel, setMesSel] = useState("");
+  const [mesesSel, setMesesSel] = useState<string[]>([]); // periodos yyyyMM elegidos; vacío = todo el año
+  const textoMeses = mesesSel.length > 3 ? `${mesesSel.length} meses` : [...mesesSel].sort().map((p) => MESES[Number(p.slice(4)) - 1]).join(", ");
 
   const monedas = useMemo(() => {
     const lista = Array.from(new Set((data?.meses ?? []).map((m) => m.moneda || "SIN MONEDA")));
@@ -110,8 +111,8 @@ export default function SunatVentasResumen() {
   const clientesEmp = useMemo(() => (data?.clientes ?? []).filter((c) => !empresa || (c.empresa || "SIN CLASIFICAR") === empresa), [data, empresa]);
 
   const totalesPorMoneda = useMemo(
-    () => monedasSel.map((mon) => ({ mon, ...sumar(mesesEmp.filter((m) => normaliza(m.moneda) === mon && (!mesSel || m.periodo === mesSel))) })),
-    [monedasSel, mesesEmp, mesSel],
+    () => monedasSel.map((mon) => ({ mon, ...sumar(mesesEmp.filter((m) => normaliza(m.moneda) === mon && (mesesSel.length === 0 || mesesSel.includes(m.periodo)))) })),
+    [monedasSel, mesesEmp, mesesSel],
   );
 
   // Una fila por mes y moneda (con "TODOS" cada moneda va en su propia fila; nunca se suman monedas distintas).
@@ -147,7 +148,7 @@ export default function SunatVentasResumen() {
   const [docsError, setDocsError] = useState("");
 
   useEffect(() => {
-    setMesSel("");
+    setMesesSel([]);
   }, [anio]);
 
   // Consolidado del año: se piden los comprobantes de cada periodo con datos (mismo endpoint documentos-periodo).
@@ -173,13 +174,13 @@ export default function SunatVentasResumen() {
   const docsMoneda = useMemo(
     () =>
       docs
-        .filter((d) => (!mesSel || d.periodo === mesSel) && (!empresa || (d.empresa || "SIN CLASIFICAR") === empresa))
+        .filter((d) => (mesesSel.length === 0 || mesesSel.includes(d.periodo ?? "")) && (!empresa || (d.empresa || "SIN CLASIFICAR") === empresa))
         .map((d) => ({ ...d, mes: MESES[Number((d.periodo ?? "").slice(4)) - 1] ?? "", totalSinIgv: d.total - d.igv })),
-    [docs, mesSel, empresa],
+    [docs, mesesSel, empresa],
   );
 
   const filasCliente = useMemo<FilaCliente[]>(() => {
-    const filtrados = clientesEmp.filter((c) => monedasSel.includes(normaliza(c.moneda)) && (!mesSel || c.periodo === mesSel));
+    const filtrados = clientesEmp.filter((c) => monedasSel.includes(normaliza(c.moneda)) && (mesesSel.length === 0 || mesesSel.includes(c.periodo)));
     // El servidor entrega cliente x periodo: se agrupa por RUC para el mes elegido o para todo el año.
     const porRuc = new Map<string, (typeof filtrados)[number]>();
     for (const c of filtrados) {
@@ -220,7 +221,7 @@ export default function SunatVentasResumen() {
       totalSinIgv: c.total - c.igv,
       participacion: (totalPorMoneda.get(normaliza(c.moneda)) ?? 0) !== 0 ? (c.total / (totalPorMoneda.get(normaliza(c.moneda)) ?? 1)) * 100 : 0,
     }));
-  }, [clientesEmp, monedasSel, mesSel]);
+  }, [clientesEmp, monedasSel, mesesSel]);
 
   // Gráficos del consolidado: solo la moneda elegida (no se suman monedas) y la empresa elegida; el mes no filtra el gráfico mensual.
   const COLORES_EMPRESA = ["#1f6f8b", "#e08a1e", "#5b8c3a", "#8a4fa3", "#c0392b", "#64748b"];
@@ -234,7 +235,7 @@ export default function SunatVentasResumen() {
   const mensualEmpresa = useMemo(() => {
     return MESES_CORTO.map((nombre, i) => {
       const periodo = `${data?.anio ?? anio}${String(i + 1).padStart(2, "0")}`;
-      if (mesSel && periodo !== mesSel) return null; // con un mes elegido solo se muestra ese mes
+      if (mesesSel.length > 0 && !mesesSel.includes(periodo)) return null; // solo se muestran los meses elegidos
       const fila: Record<string, number | string> = { mes: nombre };
       for (const k of seriesMensual) fila[k] = 0;
       for (const d of docsGrafico) {
@@ -244,14 +245,14 @@ export default function SunatVentasResumen() {
       }
       return fila;
     }).filter((f): f is Record<string, number | string> => f !== null);
-  }, [docsGrafico, seriesMensual, todas, data, anio, igvModo, mesSel]);
+  }, [docsGrafico, seriesMensual, todas, data, anio, igvModo, mesesSel]);
 
   // Top 5 clientes de cada moneda (nunca se suman monedas): una lista por moneda, para mostrarlas una frente a otra.
   const topClientes = useMemo(() => {
     const porMoneda = new Map<string, Map<string, number>>();
     for (const mon of monedasSel) porMoneda.set(mon, new Map());
     for (const d of docsGrafico) {
-      if (mesSel && d.periodo !== mesSel) continue;
+      if (mesesSel.length > 0 && !mesesSel.includes(d.periodo ?? "")) continue;
       const m = porMoneda.get(normaliza(d.moneda ?? ""));
       if (!m) continue;
       const k = d.razonSocialCliente || "(sin nombre)";
@@ -265,7 +266,7 @@ export default function SunatVentasResumen() {
         .slice(0, 5)
         .map(([cliente, total]) => ({ cliente: cliente.length > 24 ? `${cliente.slice(0, 23)}…` : cliente, total })),
     }));
-  }, [docsGrafico, mesSel, monedasSel, igvModo]);
+  }, [docsGrafico, mesesSel, monedasSel, igvModo]);
   const fmtTip = (v: unknown, name: unknown) => `${simbolo(monedasSel.includes(String(name)) ? String(name) : moneda)} ${money(Number(v))}`;
   const abrevia = (v: number) => (Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : `${Math.round(v)}`);
   // Etiqueta de valor sobre cada barra de una moneda (vacía si es 0).
@@ -293,7 +294,11 @@ export default function SunatVentasResumen() {
     [igvModo],
   );
 
-  const mesTop = useMemo(() => (todas ? undefined : filasMes.reduce((a, b) => (b.total > a.total ? b : a), filasMes[0])), [filasMes, todas]);
+  // Mes más alto entre los meses elegidos (o todo el año).
+  const mesTop = useMemo(() => {
+    const base = filasMes.filter((f) => mesesSel.length === 0 || mesesSel.includes(f.clave.slice(0, 6)));
+    return todas || base.length === 0 ? undefined : base.reduce((x, y) => (y.total > x.total ? y : x), base[0]);
+  }, [filasMes, todas, mesesSel]);
 
   const columnasMes = useMemo<GridColumn<FilaMes>[]>(
     () => [
@@ -367,14 +372,28 @@ export default function SunatVentasResumen() {
             </select>
           </label>
           <label style={styles.label}>
-            Mes (filtra KPIs, clientes y consolidado)
-            <select value={mesSel} onChange={(e) => setMesSel(e.target.value)}>
-              <option value="">Todo el año</option>
-              {MESES.map((nombre, i) => {
-                const per = `${data?.anio ?? anio}${String(i + 1).padStart(2, "0")}`;
-                return <option key={per} value={per}>{nombre}</option>;
-              })}
-            </select>
+            Meses (filtra KPIs, clientes y consolidado)
+<details style={{ position: "relative" }}>
+              <summary style={{ cursor: "pointer", border: "1px solid #8b9ab0", borderRadius: 4, padding: "3px 8px", minWidth: 150, background: "#fff", listStyle: "none" }}>
+                {mesesSel.length === 0 ? "Todo el año" : textoMeses}
+              </summary>
+              <div style={{ position: "absolute", zIndex: 20, background: "#fff", border: "1px solid #d8dee8", borderRadius: 6, padding: 8, marginTop: 2, boxShadow: "0 4px 12px rgba(0,0,0,.12)", minWidth: 170 }}>
+                <button type="button" onClick={() => setMesesSel([])} style={{ ...styles.linkButtonMini, marginBottom: 4 }}>Todo el año</button>
+                {MESES.map((nombre, i) => {
+                  const per = `${data?.anio ?? anio}${String(i + 1).padStart(2, "0")}`;
+                  return (
+                    <label key={per} style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0", color: "#40566d" }}>
+                      <input
+                        type="checkbox"
+                        checked={mesesSel.includes(per)}
+                        onChange={(e) => setMesesSel((prev) => (e.target.checked ? [...prev, per] : prev.filter((x) => x !== per)))}
+                      />
+                      {nombre}
+                    </label>
+                  );
+                })}
+              </div>
+            </details>
           </label>
           <button type="button" onClick={() => void cargar(anio)} disabled={loading} style={styles.button}>
             {loading ? "Cargando…" : "Buscar"}
@@ -398,7 +417,7 @@ export default function SunatVentasResumen() {
         <>
           <div style={styles.kpis}>
             {totalesPorMoneda.flatMap((t) => {
-              const periodoTxt = mesSel ? `${MESES[Number(mesSel.slice(4)) - 1]} ${mesSel.slice(0, 4)}` : String(anio);
+              const periodoTxt = mesesSel.length ? `${textoMeses} ${anio}` : String(anio);
               return [
                 igvModo !== "sin" && (
                 <div key={`${t.mon}-con`} style={{ ...styles.kpi, ...styles.kpiConIgv }}>
@@ -418,7 +437,7 @@ export default function SunatVentasResumen() {
                 ),
               ];
             })}
-            {!mesSel && mesTop && mesTop.total > 0 && (
+            {mesesSel.length !== 1 && mesTop && mesTop.total > 0 && (
               <div style={styles.kpi}>
                 <div style={styles.kpiTitulo}>Mes más alto · {moneda}</div>
                 <div style={styles.kpiValor}>{mesTop.mes}</div>
@@ -472,14 +491,14 @@ export default function SunatVentasResumen() {
           {vista === "clientes" && (
           <section style={styles.section}>
             <h2 style={styles.heading}>
-              Ventas por cliente · {todas ? "todas las monedas" : moneda} · {mesSel ? `${MESES[Number(mesSel.slice(4)) - 1]} ${mesSel.slice(0, 4)}` : `todo ${anio}`}
+              Ventas por cliente · {todas ? "todas las monedas" : moneda} · {mesesSel.length ? `${textoMeses} ${anio}` : `todo ${anio}`}
             </h2>
             <DataGridPro<FilaCliente>
               dataSource={filasCliente}
               columns={columnasCliente}
               keyExpr="clave"
               height={520}
-              exportFileName={`ventas_clientes_${mesSel || anio}_${moneda}`}
+              exportFileName={`ventas_clientes_${mesesSel.join("-") || anio}_${moneda}`}
               noDataText="Sin clientes."
             />
           </section>
@@ -517,7 +536,7 @@ export default function SunatVentasResumen() {
                     </ResponsiveContainer>
                   </div>
                   <div style={styles.grafico}>
-                    <h3 style={styles.subheading}>Top 5 clientes {mesSel ? `de ${MESES[Number(mesSel.slice(4)) - 1]}` : "del año"} · {todas ? "por moneda" : moneda}{igvModo === "ambos" ? " · con IGV" : ""}</h3>
+                    <h3 style={styles.subheading}>Top 5 clientes {mesesSel.length ? `de ${textoMeses}` : "del año"} · {todas ? "por moneda" : moneda}{igvModo === "ambos" ? " · con IGV" : ""}</h3>
                     <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, topClientes.length)}, minmax(0, 1fr))`, gap: 12 }}>
                       {topClientes.map((t) => (
                         <div key={t.mon}>
@@ -547,7 +566,7 @@ export default function SunatVentasResumen() {
                 keyExpr="carSunat"
                 height={520}
                 loading={docsLoading}
-                exportFileName={`consolidado_ventas_${mesSel || anio}`}
+                exportFileName={`consolidado_ventas_${mesesSel.join("-") || anio}`}
                 noDataText={docsLoading ? "Cargando…" : "Sin comprobantes."}
               />
             </section>
@@ -570,6 +589,7 @@ const styles = {
   kpis: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16, marginBottom: 20 },
   kpi: { background: "#fff", border: "1px solid #d8dee8", borderRadius: 8, padding: 16 },
   kpiActivo: { borderColor: "#1f6f8b", boxShadow: "0 0 0 1px #1f6f8b" },
+  linkButtonMini: { background: "transparent", color: "#1f6f8b", border: 0, cursor: "pointer", padding: 0, fontSize: 13 },
   kpiConIgv: { background: "#e6f1f6", borderColor: "#1f6f8b" },   // azul claro: ventas con IGV
   kpiSinIgv: { background: "#fdf1e0", borderColor: "#e08a1e" },   // ámbar claro: ventas sin IGV
   kpiTitulo: { color: "#64748b", fontSize: 13 },

@@ -157,6 +157,8 @@ export default function CampoTab({
   const [fechaIni, setFechaIni] = useState(hoyIso());
   const [fechaFin, setFechaFin] = useState(hoyIso());
   const [usaRelacion, setUsaRelacion] = useState(false);
+  // Reporte: "Total" = toda la información sin filtros (como el sistema antiguo); luego se descarga con Exportar de la grilla.
+  const [total, setTotal] = useState(false);
   const [relacion, setRelacion] = useState<FiltroOperativoValue>({});
 
   const [filas, setFilas] = useState<FilaCampo[]>([]);
@@ -171,22 +173,23 @@ export default function CampoTab({
   const [obsTexto, setObsTexto] = useState("");
 
   const buscar = useCallback(async () => {
-    const f = usaRelacion ? relacion.filtro : undefined;
-    if (usaRelacion && !f) {
+    const f = !total && usaRelacion ? relacion.filtro : undefined;
+    if (!total && usaRelacion && !f) {
       setError("Seleccione la relación cliente-proyecto-site.");
       return;
     }
-    if (esReporte && !usaSolicitudes && !usaFecha && !usaRelacion) {
-      setError("Active al menos un filtro (Solicitud(es), Fecha de creación o Cliente-proyecto-site) y pulse Buscar.");
+    if (esReporte && !total && !usaSolicitudes && !usaFecha && !usaRelacion) {
+      setError("Active al menos un filtro (Solicitud(es), Fecha de creación, Cliente-proyecto-site) o Total, y pulse Buscar.");
       return;
     }
     setCargando(true);
     setError("");
     try {
       const data = await consultarCampo({
-        solicitudes: usaSolicitudes ? solicitudes.trim() : undefined,
-        fechaIni: usaFecha ? fechaIni : undefined,
-        fechaFin: usaFecha ? fechaFin : undefined,
+        solicitudes: !total && usaSolicitudes ? solicitudes.trim() : undefined,
+        // Total: año en curso, salvo que se marque un rango de fecha específico.
+        fechaIni: usaFecha ? fechaIni : total ? `${new Date().getFullYear()}-01-01` : undefined,
+        fechaFin: usaFecha ? fechaFin : total ? `${new Date().getFullYear()}-12-31` : undefined,
         idCliente: f?.idCliente,
         idProyecto: f?.idProyecto,
         idSite: f?.idSite,
@@ -203,7 +206,7 @@ export default function CampoTab({
     } finally {
       setCargando(false);
     }
-  }, [usaSolicitudes, solicitudes, usaFecha, fechaIni, fechaFin, usaRelacion, relacion, idEstadoConsulta, esReporte]);
+  }, [total, usaSolicitudes, solicitudes, usaFecha, fechaIni, fechaFin, usaRelacion, relacion, idEstadoConsulta, esReporte]);
 
   // Como en el formulario antiguo, al abrir la pestaña se cargan las líneas pendientes.
   useEffect(() => {
@@ -606,6 +609,12 @@ export default function CampoTab({
         <div style={{ flex: 1, minWidth: 320, opacity: usaRelacion ? 1 : 0.5, pointerEvents: usaRelacion ? "auto" : "none" }}>
           <FiltroOperativoLookup value={relacion} onChange={setRelacion} showTrabajo={false} showOt={false} showTarea={false} />
         </div>
+        {esReporte && (
+          <label style={styles.check} title="Trae la información del año en curso (o el rango de Fecha de creación si lo marca); luego use Exportar para descargarla.">
+            <input type="checkbox" checked={total} onChange={(e) => setTotal(e.target.checked)} />
+            Total (año en curso)
+          </label>
+        )}
         <button type="button" onClick={() => void buscar()} disabled={cargando} style={styles.secondary}>
           {cargando ? "Buscando…" : "Buscar"}
         </button>
@@ -639,7 +648,7 @@ export default function CampoTab({
           keyExpr="clave"
           height="fill"
           loading={cargando}
-          noDataText={porEstados ? `No hay líneas en ${etapa ?? "estos estados"}.` : esReporte ? "Active un filtro y pulse Buscar para ver el reporte." : soloObservadas ? "No hay líneas observadas." : "No hay líneas pendientes de conformidad en campo."}
+          noDataText={porEstados ? `No hay líneas en ${etapa ?? "estos estados"}.` : esReporte ? "Active un filtro (o Total) y pulse Buscar para ver el reporte." : soloObservadas ? "No hay líneas observadas." : "No hay líneas pendientes de conformidad en campo."}
           stateStoringKey={porEstados ? `logistica-cierre-${estados}-v1` : esReporte ? "logistica-reporte-v1" : soloObservadas ? "logistica-observadas-v1" : "logistica-campo-v4"}
           selection="multiple"
           selectedKeys={Array.from(claves)}

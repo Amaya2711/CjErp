@@ -2,10 +2,12 @@ using System.Security.Claims;
 using System.Text.RegularExpressions;
 using CjERP.Api.Services;
 using CjERP.Application.DTOs;
+using CjERP.Application.DTOs.Seguridad;
 using CjERP.Application.Interfaces.Repositories;
 using CjERP.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace CjERP.Api.Controllers;
 
@@ -24,6 +26,11 @@ public sealed class SunatSireController : ControllerBase
     private readonly ISunatSireJobRepository _repository;
     private readonly IReporteAutomaticoService _reporteAutomaticoService;
     private readonly ILogger<SunatSireController> _logger;
+    private readonly ISegMenuService _menus;
+    private readonly IMemoryCache _cache;
+
+    /// <summary>Pantalla del módulo: quien la tenga en su menú puede consultar y operar sin necesitar un rol administrativo.</summary>
+    private const string RutaMenu = "/mantenimiento/sistemas/rptsunat";
 
     public SunatSireController(
         ISunatSireClient sire,
@@ -31,8 +38,12 @@ public sealed class SunatSireController : ControllerBase
         ISunatSireJobScheduler scheduler,
         ISunatSireJobRepository repository,
         IReporteAutomaticoService reporteAutomaticoService,
-        ILogger<SunatSireController> logger)
+        ILogger<SunatSireController> logger,
+        ISegMenuService menus,
+        IMemoryCache cache)
     {
+        _menus = menus;
+        _cache = cache;
         _sire = sire;
         _cxcCarga = cxcCarga;
         _scheduler = scheduler;
@@ -219,6 +230,35 @@ public sealed class SunatSireController : ControllerBase
         ?? User.Identity?.Name
         ?? "SISTEMA";
 
-    private Task<bool> TieneAccesoAsync(CancellationToken cancellationToken) =>
-        _reporteAutomaticoService.UsuarioTieneAccesoAdministrativoAsync(UsuarioActual(), cancellationToken);
+    /// <summary>
+    /// Acceso: administrador (regla de los demás jobs) O usuario con la pantalla /mantenimiento/sistemas/rptsunat en su menú
+    /// (permisos desde Seguridad / Menú). Resultado en caché 2 min por usuario.
+    /// </summary>
+    private async Task<bool> TieneAccesoAsync(CancellationToken cancellationToken)
+    {
+        var usuario = UsuarioActual();
+        var clave = $"sunatsire:acceso:{usuario.ToUpperInvariant()}";
+        if (_cache.TryGetValue(clave, out bool permitido)) return permitido;
+
+        // 1) Pantalla en el menú: se usa el MISMO menú que ve el usuario en la web (sp_Seguridad_ObtenerMenuDinamico);
+        //    si no, la consulta directa de menús asignados.
+        static bool EsRuta(MenuDto o) =>
+            o.Ruta?.Trim().TrimEnd('/') is { } ruta
+            && (string.Equals(ruta, RutaMenu, StringComparison.OrdinalIgnoreCase) || ruta.StartsWith(RutaMenu + "/", StringComparison.OrdinalIgnoreCase));
+
+        permitido = (await _menus.ListarMenuDinamicoAsync(usuario, null, null)).Any(EsRuta);
+        if (!permitido)
+        {
+            permitido = (await _menus.ListarPorUsuarioAsync(usuario)).Any(EsRuta);
+        }
+
+        // 2) Regla administrativa de los demás jobs.
+        if (!permitido)
+        {
+            permitido = await _reporteAutomaticoService.UsuarioTieneAccesoAdministrativoAsync(usuario, cancellationToken);
+        }
+
+        _cache.Set(clave, permitido, TimeSpan.FromMinutes(2));
+        return permitido;
+    }
 }
