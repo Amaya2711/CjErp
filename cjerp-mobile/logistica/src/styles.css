@@ -182,3 +182,7 @@ select { font-size: 1rem; padding: 12px; border: 1px solid var(--borde); border-
 .campo-error { color: var(--error); }
 input[aria-invalid="true"] { border-color: var(--error); }
 .entorno { text-align: center; color: #8a87a3; }
+
+.escaner-zoom { display: flex; gap: 10px; }
+.escaner-zoom button { min-width: 52px; padding: 10px 12px; border-radius: 999px; background: rgba(0, 0, 0, .55); border: 2px solid #fff; color: #fff; font-size: 1rem; }
+.escaner-zoom button.activo { background: var(--naranja); border-color: var(--naranja); }

@@ -89,7 +89,7 @@ export const subirImagen = (archivo: File, nroSolicitud: string, codPap: string,
 
 export type Validador = { idEmpleado: number; nombreEmpleado: string };
 
-/** Validadores de logística (sp_ListarValidadorLogistica); el servidor excluye a quien despacha. */
+/** Validadores de logística (sp_ListarValidadorLogistica); incluye a quien despacha (puede ser su propio validador). */
 export const listarValidadores = (buscar?: string) =>
   httpClient.get<Validador[]>(`${BASE}/validadores`, { params: { buscar: buscar?.trim() || undefined } });
 

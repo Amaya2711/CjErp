@@ -44,7 +44,7 @@ export default function ResumenPage() {
     void revisar();
   }, [revisar]);
 
-  // Validadores: solo los que devuelve sp_ListarValidadorLogistica (el servidor excluye a quien despacha).
+  // Validadores: solo los que devuelve sp_ListarValidadorLogistica (incluye a quien despacha).
   useEffect(() => {
     let cancelado = false;
     listarValidadores()

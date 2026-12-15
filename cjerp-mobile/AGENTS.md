@@ -69,9 +69,9 @@ Cada etapa nueva = una opción del menú, su ruta, su menú en `SegMenu` (p. ej.
 
 **Flujo en 2 pestañas (decidido 2026-12-01):** «Despacho» (lista → detalle de la solicitud; serie/escáner, observación, foto) y «Resumen».
 En el detalle, «Agregar al resumen» NO despacha: guarda la línea en el celular (`src/preparados.tsx`, localStorage por usuario). En «Resumen» se elige
-al VALIDADOR de la lista que devuelve `dbo.sp_ListarValidadorLogistica` (empleados con perfil 82; se excluye a quien despacha) y, con todo lo
+al VALIDADOR de la lista que devuelve `dbo.sp_ListarValidadorLogistica` (empleados con perfil 82; incluye a quien despacha, que puede ser su propio validador, decisión 2026-12-14) y, con todo lo
 obligatorio completo, «Autorizar despacho» llama a `POST /despachar` con `idValidador`. NO hay clave del validador (decisión 2026-12-04: se
-identifica por su IdEmpleado). El servidor exige que el id esté en ese procedimiento y sea distinto de quien despacha (400, nunca 401/403, para no
+identifica por su IdEmpleado). El servidor exige que el id esté en ese procedimiento (puede ser quien despacha) (400, nunca 401/403, para no
 cerrar la sesión). El validador se guarda en `CabSolicitud.IdValidador2`: **`IdValidador` NO** (es el aprobador, lo escribe
 `sp_Logistica_Solicitud_Aprobar`; 4.225 filas lo tienen). El rechazo sigue siendo inmediato (no pasa por el resumen).
 
