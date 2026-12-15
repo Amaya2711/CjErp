@@ -194,7 +194,7 @@ export default function RptSunatPage() {
           Descarga automática
         </button>
         <button type="button" role="tab" aria-selected={tab === "resumen"} onClick={() => setTab("resumen")} style={tab === "resumen" ? styles.tabActiva : styles.tab}>
-          Resumen de ventas
+          Reporte
         </button>
         <button type="button" role="tab" aria-selected={tab === "cotejo"} onClick={() => setTab("cotejo")} style={tab === "cotejo" ? styles.tabActiva : styles.tab}>
           Cotejar periodo

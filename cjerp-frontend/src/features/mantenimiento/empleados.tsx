@@ -8,6 +8,8 @@ import CrudToolbar, {
   type CrudToolbarSearchField,
 } from "../../components/base/CrudToolbar";
 import SidePanelForm from "../../components/base/SidePanelForm";
+import DniImagenesField from "../../components/empleado/DniImagenesField";
+import { DNI_VACIO, subirDniPendientes, type DniPendientes } from "../../api/empleadoDniService";
 import DataGridPro from "../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../components/datagrid/types";
 import {
@@ -471,6 +473,7 @@ export default function MantenimientoEmpleadosPage() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [mode, setMode] = useState<"nuevo" | "editar" | "ver">("nuevo");
   const [form, setForm] = useState<EmpleadoForm>(initialForm);
+  const [dniPend, setDniPend] = useState<DniPendientes>(DNI_VACIO);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [deleteItem, setDeleteItem] = useState<EmpleadoCrudItem | null>(null);
   const [approveItem, setApproveItem] = useState<EmpleadoCrudItem | null>(null);
@@ -684,6 +687,7 @@ export default function MantenimientoEmpleadosPage() {
 
   const openNew = () => {
     setMode("nuevo");
+    setDniPend(DNI_VACIO);
     setForm(initialForm);
     setErrors({});
     setPanelError("");
@@ -692,6 +696,7 @@ export default function MantenimientoEmpleadosPage() {
 
   const openEdit = async (item: EmpleadoCrudItem) => {
     setMode("editar");
+    setDniPend(DNI_VACIO);
     setErrors({});
     setPanelError("");
     setSaving(true);
@@ -723,6 +728,7 @@ export default function MantenimientoEmpleadosPage() {
   };
 
   const closePanel = () => {
+    setDniPend(DNI_VACIO);
     setPanelOpen(false);
     setForm(initialForm);
     setErrors({});
@@ -821,15 +827,26 @@ export default function MantenimientoEmpleadosPage() {
     try {
       const payload = buildPayload(form, { sexos, tiposDocumento });
 
+      let idGuardado = form.id ?? 0;
       if (mode === "nuevo") {
-        await empleadosCrudService.crear(payload);
+        const creado = await empleadosCrudService.crear(payload);
+        idGuardado = creado.idEmpleado;
         setSuccess("Empleado creado correctamente.");
       } else if (form.id) {
         await empleadosCrudService.actualizar(form.id, payload);
         setSuccess("Empleado actualizado correctamente.");
       }
 
+      // El empleado ya está guardado: si la carga del DNI falla se informa, sin deshacer el guardado.
+      let errorDni: string | null = null;
+      if (idGuardado && (dniPend.frente || dniPend.reverso)) {
+        errorDni = await subirDniPendientes(idGuardado, dniPend);
+      }
+
       closePanel();
+      if (errorDni) {
+        setError(`El empleado se guardó, pero no se pudo cargar el DNI: ${errorDni}`);
+      }
       await loadEmployees();
     } catch (err) {
       setPanelError(getHttpErrorMessage(err, "No se pudo guardar el empleado."));
@@ -1744,6 +1761,7 @@ export default function MantenimientoEmpleadosPage() {
               />
             }
           />
+          <DniImagenesField idEmpleado={mode === "editar" ? form.id : null} value={dniPend} onChange={setDniPend} disabled={saving} />
         </div>
 
       </SidePanelForm>

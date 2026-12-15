@@ -265,16 +265,18 @@ ORDER BY FechaEmision DESC, SerieCp, NroCp DESC;";
             throw new ArgumentException("El periodo debe tener el formato yyyyMM (p. ej. 202612).");
         }
 
-        const string sql = @"
-SELECT CarSunat, Periodo, FechaEmision, FechaVencimiento, TipoCp, SerieCp, NroCp, NroDocIdentidad, RazonSocialCliente,
-       BiGravada AS Afecto, (MtoInafecto + MtoExonerado) AS Inafecto, Igv, TotalCp AS Total,
-       Moneda, TipoCambio, EstadoComprobante, ArchivoOrigen, FechaCarga
-FROM dbo.CxcDocumentos
-WHERE IdActivo = 1 AND Periodo = @Periodo
-ORDER BY FechaEmision, SerieCp, NroCp;";
+        var sql = @"
+SELECT d.CarSunat, d.Periodo, d.FechaEmision, d.FechaVencimiento, d.TipoCp, d.SerieCp, d.NroCp, d.NroDocIdentidad, d.RazonSocialCliente,
+       d.BiGravada AS Afecto, (d.MtoInafecto + d.MtoExonerado) AS Inafecto, d.Igv, d.TotalCp AS Total,
+       d.Moneda, __EMP__ AS Empresa, d.TipoCambio, d.EstadoComprobante, d.ArchivoOrigen, d.FechaCarga
+FROM dbo.CxcDocumentos d __JOIN__
+WHERE d.IdActivo = 1 AND d.Periodo = @Periodo
+ORDER BY d.FechaEmision, d.SerieCp, d.NroCp;";
 
         await using var connection = _sqlCommandFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
+        var (empExpr, join) = await EmpresaSqlAsync(connection, cancellationToken);
+        sql = sql.Replace("__EMP__", empExpr).Replace("__JOIN__", join);
         var rows = (await connection.QueryAsync<CxcDocumentoDetalleDto>(
             _sqlCommandFactory.Create(sql, new { Periodo = per }, CommandType.Text, cancellationToken))).ToList();
 
@@ -297,28 +299,32 @@ ORDER BY FechaEmision, SerieCp, NroCp;";
         var prefijo = anio.ToString(CultureInfo.InvariantCulture) + "%";
 
         // Montos en la moneda real del comprobante; no se convierte ni se mezclan monedas (regla de montos del proyecto).
-        const string sqlMeses = @"
-SELECT Periodo, ISNULL(Moneda, '') AS Moneda, COUNT(*) AS Comprobantes,
-       SUM(BiGravada) AS Afecto, SUM(MtoInafecto + MtoExonerado) AS Inafecto, SUM(Igv) AS Igv, SUM(TotalCp) AS Total
-FROM dbo.CxcDocumentos
-WHERE IdActivo = 1 AND Periodo LIKE @Prefijo
-GROUP BY Periodo, ISNULL(Moneda, '')
-ORDER BY Periodo, ISNULL(Moneda, '');";
+        // Se agrupa también por Empresa (dbo.SunatClienteEmpresa) para poder filtrar en pantalla sin mezclar monedas.
+        var sqlMeses = @"
+SELECT d.Periodo, ISNULL(d.Moneda, '') AS Moneda, __EMP__ AS Empresa, COUNT(*) AS Comprobantes,
+       SUM(d.BiGravada) AS Afecto, SUM(d.MtoInafecto + d.MtoExonerado) AS Inafecto, SUM(d.Igv) AS Igv, SUM(d.TotalCp) AS Total
+FROM dbo.CxcDocumentos d __JOIN__
+WHERE d.IdActivo = 1 AND d.Periodo LIKE @Prefijo
+GROUP BY d.Periodo, ISNULL(d.Moneda, ''), __EMP__
+ORDER BY d.Periodo, ISNULL(d.Moneda, '');";
 
-        const string sqlClientes = @"
-SELECT Periodo, ISNULL(NroDocIdentidad, '') AS NroDocIdentidad, MAX(RazonSocialCliente) AS RazonSocialCliente,
-       ISNULL(Moneda, '') AS Moneda, COUNT(*) AS Comprobantes,
-       SUM(BiGravada) AS Afecto, SUM(MtoInafecto + MtoExonerado) AS Inafecto, SUM(Igv) AS Igv, SUM(TotalCp) AS Total
-FROM dbo.CxcDocumentos
-WHERE IdActivo = 1 AND Periodo LIKE @Prefijo
-GROUP BY Periodo, ISNULL(NroDocIdentidad, ''), ISNULL(Moneda, '')
-ORDER BY Periodo, SUM(TotalCp) DESC;";
+        var sqlClientes = @"
+SELECT d.Periodo, ISNULL(d.NroDocIdentidad, '') AS NroDocIdentidad, MAX(d.RazonSocialCliente) AS RazonSocialCliente,
+       ISNULL(d.Moneda, '') AS Moneda, __EMP__ AS Empresa, COUNT(*) AS Comprobantes,
+       SUM(d.BiGravada) AS Afecto, SUM(d.MtoInafecto + d.MtoExonerado) AS Inafecto, SUM(d.Igv) AS Igv, SUM(d.TotalCp) AS Total
+FROM dbo.CxcDocumentos d __JOIN__
+WHERE d.IdActivo = 1 AND d.Periodo LIKE @Prefijo
+GROUP BY d.Periodo, ISNULL(d.NroDocIdentidad, ''), ISNULL(d.Moneda, ''), __EMP__
+ORDER BY d.Periodo, SUM(d.TotalCp) DESC;";
 
         const string sqlUltima = "SELECT MAX(FechaCarga) FROM dbo.CxcDocumentos WHERE IdActivo = 1 AND Periodo LIKE @Prefijo;";
 
         await using var connection = _sqlCommandFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
         var parametros = new { Prefijo = prefijo };
+        var (empExpr, join) = await EmpresaSqlAsync(connection, cancellationToken);
+        sqlMeses = sqlMeses.Replace("__EMP__", empExpr).Replace("__JOIN__", join);
+        sqlClientes = sqlClientes.Replace("__EMP__", empExpr).Replace("__JOIN__", join);
 
         var meses = (await connection.QueryAsync<CxcResumenVentasMesDto>(
             _sqlCommandFactory.Create(sqlMeses, parametros, CommandType.Text, cancellationToken))).ToList();
@@ -334,6 +340,25 @@ ORDER BY Periodo, SUM(TotalCp) DESC;";
         }
 
         return new CxcResumenVentasDto { Anio = anio, UltimaCarga = ultima, Meses = meses, Clientes = clientes };
+    }
+
+    /// <summary>
+    /// Empresa del grupo según Constante RANGO_VTA (ValorIni = empresa, ValorFin = 'desde-hasta' del NroCp, Detalle = año, Adicional = serie opcional; script Reportes/09).
+    /// Sin rango que cubra el comprobante: 'SIN CLASIFICAR'. OUTER APPLY para poder agrupar por la columna resultante.
+    /// </summary>
+    private static Task<(string Expr, string Join)> EmpresaSqlAsync(System.Data.Common.DbConnection connection, CancellationToken cancellationToken)
+    {
+        const string join = @"OUTER APPLY (
+    SELECT TOP (1) LTRIM(RTRIM(c.ValorIni)) AS Empresa
+    FROM dbo.Constante c
+    CROSS APPLY (SELECT TRY_CONVERT(bigint, LEFT(c.ValorFin, CASE WHEN CHARINDEX('-', c.ValorFin) > 1 THEN CHARINDEX('-', c.ValorFin) - 1 ELSE 0 END)) AS Desde,
+                        TRY_CONVERT(bigint, NULLIF(SUBSTRING(c.ValorFin, CHARINDEX('-', c.ValorFin) + 1, 20), '')) AS Hasta) r
+    WHERE c.Campo = 'RANGO_VTA' AND LTRIM(RTRIM(c.Detalle)) = LEFT(d.Periodo, 4)
+      AND (NULLIF(LTRIM(RTRIM(c.Adicional)), '') IS NULL OR LTRIM(RTRIM(c.Adicional)) = d.SerieCp)   -- Adicional = serie (opcional)
+      AND r.Desde IS NOT NULL AND TRY_CONVERT(bigint, d.NroCp) >= r.Desde
+      AND (r.Hasta IS NULL OR TRY_CONVERT(bigint, d.NroCp) <= r.Hasta)
+    ORDER BY r.Desde DESC) ce";
+        return Task.FromResult(("ISNULL(ce.Empresa, 'SIN CLASIFICAR')", join));
     }
 
     private static string NormalizarEncabezado(string value)

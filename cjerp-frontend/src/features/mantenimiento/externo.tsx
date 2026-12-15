@@ -8,6 +8,8 @@ import CrudToolbar, {
   type CrudToolbarSearchField,
 } from "../../components/base/CrudToolbar";
 import SidePanelForm from "../../components/base/SidePanelForm";
+import DniImagenesField from "../../components/empleado/DniImagenesField";
+import { DNI_VACIO, subirDniPendientes, type DniPendientes } from "../../api/empleadoDniService";
 import {
   externosCrudService,
   type CrudLookupItem,
@@ -316,6 +318,7 @@ export default function MantenimientoExternoPage() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [mode, setMode] = useState<"nuevo" | "editar" | "ver">("nuevo");
   const [form, setForm] = useState<EmpleadoForm>(initialForm);
+  const [dniPend, setDniPend] = useState<DniPendientes>(DNI_VACIO);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [deleteItem, setDeleteItem] = useState<ExternoCrudItem | null>(null);
   const [approveItem, setApproveItem] = useState<ExternoCrudItem | null>(null);
@@ -546,6 +549,7 @@ export default function MantenimientoExternoPage() {
 
   const openNew = () => {
     setMode("nuevo");
+    setDniPend(DNI_VACIO);
     setForm(initialForm);
     setErrors({});
     setPanelError("");
@@ -554,6 +558,7 @@ export default function MantenimientoExternoPage() {
 
   const openEdit = async (item: ExternoCrudItem) => {
     setMode("editar");
+    setDniPend(DNI_VACIO);
     setErrors({});
     setPanelError("");
     setSaving(true);
@@ -585,6 +590,7 @@ export default function MantenimientoExternoPage() {
   };
 
   const closePanel = () => {
+    setDniPend(DNI_VACIO);
     setPanelOpen(false);
     setForm(initialForm);
     setErrors({});
@@ -683,15 +689,26 @@ export default function MantenimientoExternoPage() {
     try {
       const payload = buildPayload(form, { sexos, tiposDocumento });
 
+      let idGuardado = form.id ?? 0;
       if (mode === "nuevo") {
-        await externosCrudService.crear(payload);
+        const creado = await externosCrudService.crear(payload);
+        idGuardado = creado.idEmpleado;
         setSuccess("Empleado creado correctamente.");
       } else if (form.id) {
         await externosCrudService.actualizar(form.id, payload);
         setSuccess("Empleado actualizado correctamente.");
       }
 
+      // El empleado ya está guardado: si la carga del DNI falla se informa, sin deshacer el guardado.
+      let errorDni: string | null = null;
+      if (idGuardado && (dniPend.frente || dniPend.reverso)) {
+        errorDni = await subirDniPendientes(idGuardado, dniPend);
+      }
+
       closePanel();
+      if (errorDni) {
+        setError(`El empleado se guardó, pero no se pudo cargar el DNI: ${errorDni}`);
+      }
       await loadEmployees();
     } catch (err) {
       setPanelError(getHttpErrorMessage(err, "No se pudo guardar el externo."));
@@ -1338,6 +1355,7 @@ export default function MantenimientoExternoPage() {
               />
             }
           />
+          <DniImagenesField idEmpleado={mode === "editar" ? form.id : null} value={dniPend} onChange={setDniPend} disabled={saving} />
         </div>
 
       </SidePanelForm>

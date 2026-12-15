@@ -25,6 +25,7 @@ const PendientesPage = lazy(() => import("../../features/administracion/pendient
 const SolicitudAdministracionPage = lazy(() => import("../../features/administracion/solicitudadministracion"));
 const VacacionesPage = lazy(() => import("../../features/recursoshumanos/vacacionespage"));
 const BeneficioPage = lazy(() => import("../../features/recursoshumanos/beneficio"));
+const SctrPage = lazy(() => import("../../features/recursoshumanos/sctr"));
 const DescansoMedicoPage = lazy(() => import("../../features/recursoshumanos/descansomedico"));
 const AlmacenPage = lazy(() => import("../../features/logistica/almacen/almacen"));
 const InventarioPage = lazy(() => import("../../features/logistica/almacen/inventario"));
@@ -91,6 +92,7 @@ const MigracionImportNewPage = lazy(() => import("../../features/mantenimiento/m
 const MantenimientoPage = lazy(() => import("../../features/mantenimiento/mantenimiento"));
 const MantenimientoEmpleadosPage = lazy(() => import("../../features/mantenimiento/empleados"));
 const MantenimientoExternoPage = lazy(() => import("../../features/mantenimiento/externo"));
+const MantenimientoContrataPage = lazy(() => import("../../features/mantenimiento/contrata"));
 const MantenimientoEmpleadoFichaPage = lazy(() => import("../../features/mantenimiento/mantenimiento/m_empleado"));
 const MantenimientoResponsablePage = lazy(() => import("../../features/mantenimiento/responsable"));
 const RptWupPage = lazy(() => import("../../features/mantenimiento/sistemas/rptwup"));
@@ -173,6 +175,7 @@ export default function AppRouter() {
             <Route path="/administracion/vacaciones" element={<VacacionesPage />} />
             <Route path="/recursoshumanos/vacacionespage" element={<VacacionesPage />} />
             <Route path="/recursoshumanos/beneficio" element={<BeneficioPage />} />
+            <Route path="/recursoshumanos/sctr/*" element={<SctrPage />} />
             <Route path="/recursoshumanos/descansomedico" element={<DescansoMedicoPage />} />
 
             <Route path="/operaciones/capitalizacion" element={<CapitalizacionPage />} />
@@ -243,6 +246,7 @@ export default function AppRouter() {
             <Route path="/mantenimiento/modificaciones" element={<ModificacionesPage />} />
             <Route path="/mantenimiento/empleados" element={<MantenimientoEmpleadosPage />} />
             <Route path="/mantenimiento/externo" element={<MantenimientoExternoPage />} />
+            <Route path="/mantenimiento/contrata" element={<MantenimientoContrataPage />} />
             <Route path="/mantenimiento/mantenimiento/m_empleado" element={<MantenimientoEmpleadoFichaPage />} />
             <Route path="/mantenimiento/responsable" element={<MantenimientoResponsablePage />} />
             <Route path="/mantenimiento/migracion" element={<MigracionPage />} />

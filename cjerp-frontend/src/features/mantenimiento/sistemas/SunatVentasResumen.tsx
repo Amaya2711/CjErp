@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 import { sunatSireService, type SunatDocumentoDetalle, type SunatVentasResumen } from "../../../api/sunatSireService";
@@ -46,6 +46,7 @@ export default function SunatVentasResumen() {
   const [anio, setAnio] = useState(anioActual);
   const [data, setData] = useState<SunatVentasResumen | null>(null);
   const [moneda, setMoneda] = useState("");
+  const [empresa, setEmpresa] = useState("");   // "" = todas
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -76,32 +77,45 @@ export default function SunatVentasResumen() {
 
   const normaliza = (m: string) => m || "SIN MONEDA";
 
+  const empresas = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of data?.meses ?? []) set.add(m.empresa || "SIN CLASIFICAR");
+    return Array.from(set).sort();
+  }, [data]);
+
+  // Meses y clientes ya filtrados por empresa; el servidor los entrega por empresa y se vuelven a sumar aquí.
+  const mesesEmp = useMemo(() => (data?.meses ?? []).filter((m) => !empresa || (m.empresa || "SIN CLASIFICAR") === empresa), [data, empresa]);
+  const clientesEmp = useMemo(() => (data?.clientes ?? []).filter((c) => !empresa || (c.empresa || "SIN CLASIFICAR") === empresa), [data, empresa]);
+
   const totalesPorMoneda = useMemo(
-    () => monedas.map((mon) => ({ mon, ...sumar((data?.meses ?? []).filter((m) => normaliza(m.moneda) === mon)) })),
-    [monedas, data],
+    () => monedas.map((mon) => ({ mon, ...sumar(mesesEmp.filter((m) => normaliza(m.moneda) === mon)) })),
+    [monedas, mesesEmp],
   );
 
   const filasMes = useMemo<FilaMes[]>(() => {
-    const delAnio = (data?.meses ?? []).filter((m) => normaliza(m.moneda) === moneda);
+    const delAnio = mesesEmp.filter((m) => normaliza(m.moneda) === moneda);
     return MESES.map((nombre, i) => {
       const periodo = `${data?.anio ?? anio}${String(i + 1).padStart(2, "0")}`;
-      const m = delAnio.find((x) => x.periodo === periodo);
+      const m = sumar(delAnio.filter((x) => x.periodo === periodo));
       return {
         clave: periodo,
         mes: nombre,
-        comprobantes: m?.comprobantes ?? 0,
-        afecto: m?.afecto ?? 0,
-        inafecto: m?.inafecto ?? 0,
-        igv: m?.igv ?? 0,
-        otros: m?.otros ?? 0,
-        total: m?.total ?? 0,
+        comprobantes: m.comprobantes,
+        afecto: m.afecto,
+        inafecto: m.inafecto,
+        igv: m.igv,
+        otros: m.otros,
+        total: m.total,
       };
     });
-  }, [data, moneda, anio]);
+  }, [data, mesesEmp, moneda, anio]);
 
   const totalMoneda = useMemo(() => sumar(filasMes), [filasMes]);
 
-  // Mes elegido ("" = todo el año): filtra el detalle por cliente y carga los comprobantes del mes para validarlos.
+  type Vista = "ventas" | "clientes" | "consolidado";
+  const [vista, setVista] = useState<Vista>("ventas");
+
+  // Mes elegido ("" = todo el año): filtra el resumen por cliente y el consolidado.
   const [mesSel, setMesSel] = useState("");
   const [docs, setDocs] = useState<SunatDocumentoDetalle[]>([]);
   const [docsLoading, setDocsLoading] = useState(false);
@@ -111,34 +125,36 @@ export default function SunatVentasResumen() {
     setMesSel("");
   }, [anio]);
 
+  // Consolidado del año: se piden los comprobantes de cada periodo con datos (mismo endpoint documentos-periodo).
   useEffect(() => {
-    if (!mesSel) {
-      setDocs([]);
-      setDocsError("");
-      return;
-    }
-
+    if (vista !== "consolidado" || !data) return;
+    const periodos = Array.from(new Set(data.meses.map((m) => m.periodo))).sort();
     let vigente = true;
     setDocsLoading(true);
     setDocsError("");
-    sunatSireService
-      .obtenerDocumentosPeriodo(mesSel)
-      .then((r) => vigente && setDocs(r))
+    Promise.all(periodos.map((p) => sunatSireService.obtenerDocumentosPeriodo(p)))
+      .then((r) => vigente && setDocs(r.flat()))
       .catch((e) => {
         if (!vigente) return;
         setDocs([]);
-        setDocsError(getHttpErrorMessage(e, "No se pudo cargar el detalle del periodo."));
+        setDocsError(getHttpErrorMessage(e, "No se pudo cargar el consolidado del año."));
       })
       .finally(() => vigente && setDocsLoading(false));
     return () => {
       vigente = false;
     };
-  }, [mesSel, data]);
+  }, [vista, data]);
 
-  const docsMoneda = useMemo(() => docs.filter((d) => normaliza(d.moneda ?? "") === moneda), [docs, moneda]);
+  const docsMoneda = useMemo(
+    () =>
+      docs
+        .filter((d) => (!mesSel || d.periodo === mesSel) && (!empresa || (d.empresa || "SIN CLASIFICAR") === empresa))
+        .map((d) => ({ ...d, mes: MESES[Number((d.periodo ?? "").slice(4)) - 1] ?? "" })),
+    [docs, mesSel, empresa],
+  );
 
   const filasCliente = useMemo<FilaCliente[]>(() => {
-    const filtrados = (data?.clientes ?? []).filter((c) => normaliza(c.moneda) === moneda && (!mesSel || c.periodo === mesSel));
+    const filtrados = clientesEmp.filter((c) => normaliza(c.moneda) === moneda && (!mesSel || c.periodo === mesSel));
     // El servidor entrega cliente x periodo: se agrupa por RUC para el mes elegido o para todo el año.
     const porRuc = new Map<string, (typeof filtrados)[number]>();
     for (const c of filtrados) {
@@ -174,10 +190,45 @@ export default function SunatVentasResumen() {
       total: c.total,
       participacion: total !== 0 ? (c.total / total) * 100 : 0,
     }));
-  }, [data, moneda, mesSel]);
+  }, [clientesEmp, moneda, mesSel]);
 
-  const columnasDoc = useMemo<GridColumn<SunatDocumentoDetalle>[]>(
+  // Gráficos del consolidado: solo la moneda elegida (no se suman monedas) y la empresa elegida; el mes no filtra el gráfico mensual.
+  const COLORES_EMPRESA = ["#1f6f8b", "#e08a1e", "#5b8c3a", "#8a4fa3", "#c0392b", "#64748b"];
+  const docsGrafico = useMemo(
+    () => docs.filter((d) => normaliza(d.moneda ?? "") === moneda && (!empresa || (d.empresa || "SIN CLASIFICAR") === empresa)),
+    [docs, moneda, empresa],
+  );
+  const empresasGrafico = useMemo(() => Array.from(new Set(docsGrafico.map((d) => d.empresa || "SIN CLASIFICAR"))).sort(), [docsGrafico]);
+  const mensualEmpresa = useMemo(() => {
+    return MESES_CORTO.map((nombre, i) => {
+      const periodo = `${data?.anio ?? anio}${String(i + 1).padStart(2, "0")}`;
+      const fila: Record<string, number | string> = { mes: nombre };
+      for (const e of empresasGrafico) fila[e] = 0;
+      for (const d of docsGrafico) {
+        if (d.periodo !== periodo) continue;
+        const e = d.empresa || "SIN CLASIFICAR";
+        fila[e] = Number(fila[e] ?? 0) + d.total;
+      }
+      return fila;
+    });
+  }, [docsGrafico, empresasGrafico, data, anio]);
+  const topClientes = useMemo(() => {
+    const por = new Map<string, number>();
+    for (const d of docsGrafico) {
+      const k = d.razonSocialCliente || "(sin nombre)";
+      por.set(k, (por.get(k) ?? 0) + d.total);
+    }
+    return Array.from(por, ([cliente, total]) => ({ cliente: cliente.length > 28 ? `${cliente.slice(0, 27)}…` : cliente, total }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 10);
+  }, [docsGrafico]);
+  const abrevia = (v: number) => (Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`);
+
+  const columnasDoc = useMemo<GridColumn<SunatDocumentoDetalle & { mes: string }>[]>(
     () => [
+      { dataField: "mes", caption: "Mes", width: 100 },
+      { dataField: "empresa", caption: "Empresa", width: 130 },
+      { dataField: "moneda", caption: "Moneda", width: 80 },
       { dataField: "fechaEmision", caption: "Emisión", dataType: "date", width: 100 },
       { dataField: "tipoCp", caption: "Tipo", width: 60 },
       { dataField: "serieCp", caption: "Serie", width: 80 },
@@ -241,6 +292,15 @@ export default function SunatVentasResumen() {
             </select>
           </label>
           <label style={styles.label}>
+            Empresa
+            <select value={empresa} onChange={(e) => setEmpresa(e.target.value)}>
+              <option value="">(Todas)</option>
+              {empresas.map((e) => (
+                <option key={e} value={e}>{e}</option>
+              ))}
+            </select>
+          </label>
+          <label style={styles.label}>
             Moneda
             <select value={moneda} onChange={(e) => setMoneda(e.target.value)} disabled={monedas.length === 0}>
               {monedas.map((m) => (
@@ -249,7 +309,7 @@ export default function SunatVentasResumen() {
             </select>
           </label>
           <label style={styles.label}>
-            Mes (filtra el detalle)
+            Mes (filtra clientes y consolidado)
             <select value={mesSel} onChange={(e) => setMesSel(e.target.value)}>
               <option value="">Todo el año</option>
               {MESES.map((nombre, i) => {
@@ -297,6 +357,15 @@ export default function SunatVentasResumen() {
             )}
           </div>
 
+          <div role="tablist" style={styles.subtabs}>
+            {([["ventas", "Ventas"], ["clientes", "Resumen por cliente"], ["consolidado", `Consolidado de ventas ${anio}`]] as const).map(([k, t]) => (
+              <button key={k} type="button" role="tab" aria-selected={vista === k} onClick={() => setVista(k)} style={vista === k ? styles.subtabActiva : styles.subtab}>
+                {t}
+              </button>
+            ))}
+          </div>
+
+          {vista === "ventas" && (
           <section style={styles.section}>
             <h2 style={styles.heading}>Ventas por periodo · {moneda}</h2>
             <p style={styles.totalLinea}>
@@ -326,7 +395,9 @@ export default function SunatVentasResumen() {
               noDataText="Sin datos."
             />
           </section>
+          )}
 
+          {vista === "clientes" && (
           <section style={styles.section}>
             <h2 style={styles.heading}>
               Ventas por cliente · {moneda} · {mesSel ? `${MESES[Number(mesSel.slice(4)) - 1]} ${mesSel.slice(0, 4)}` : `todo ${anio}`}
@@ -340,24 +411,57 @@ export default function SunatVentasResumen() {
               noDataText="Sin clientes en esta moneda."
             />
           </section>
+          )}
 
-          {mesSel && (
+          {vista === "consolidado" && (
             <section style={styles.section}>
               <h2 style={styles.heading}>
-                Comprobantes del periodo {mesSel} · {moneda} ({docsMoneda.length.toLocaleString("es-PE")})
+                Consolidado de ventas {anio} · todas las monedas ({docsMoneda.length.toLocaleString("es-PE")} comprobantes)
               </h2>
               <p style={styles.hint}>
-                Detalle comprobante por comprobante del mes elegido, para validarlo contra el SIRE. Los totales cuadran con la fila del mes en la tabla de arriba.
+                Registro de ventas acumulado del año, comprobante por comprobante, con todas las monedas (solo para control; no sume montos de monedas distintas). Se filtra por Empresa y Mes.
               </p>
+              {!docsLoading && docsGrafico.length > 0 && (
+                <div style={styles.graficos}>
+                  <div style={styles.grafico}>
+                    <h3 style={styles.subheading}>Ventas por mes y empresa · {moneda}</h3>
+                    <ResponsiveContainer width="100%" height={280}>
+                      <BarChart data={mensualEmpresa}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e5e9f0" />
+                        <XAxis dataKey="mes" />
+                        <YAxis tickFormatter={abrevia} />
+                        <Tooltip formatter={(v) => `${simbolo(moneda)} ${money(Number(v))}`} />
+                        <Legend />
+                        {empresasGrafico.map((e, i) => (
+                          <Bar key={e} dataKey={e} stackId="emp" fill={COLORES_EMPRESA[i % COLORES_EMPRESA.length]} />
+                        ))}
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div style={styles.grafico}>
+                    <h3 style={styles.subheading}>Top 10 clientes del año · {moneda}</h3>
+                    <ResponsiveContainer width="100%" height={280}>
+                      <BarChart data={topClientes} layout="vertical" margin={{ left: 20 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e5e9f0" />
+                        <XAxis type="number" tickFormatter={abrevia} />
+                        <YAxis type="category" dataKey="cliente" width={190} tick={{ fontSize: 11 }} />
+                        <Tooltip formatter={(v) => `${simbolo(moneda)} ${money(Number(v))}`} />
+                        <Bar dataKey="total" name={`Total ${moneda}`} fill="#1f6f8b" radius={[0, 3, 3, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
+              <p style={styles.hint}>Los gráficos usan la moneda y la empresa elegidas arriba; el filtro Mes no los afecta.</p>
               {docsError && <p role="alert" style={styles.error}>{docsError}</p>}
-              <DataGridPro<SunatDocumentoDetalle>
+              <DataGridPro<SunatDocumentoDetalle & { mes: string }>
                 dataSource={docsMoneda}
                 columns={columnasDoc}
                 keyExpr="carSunat"
                 height={520}
                 loading={docsLoading}
-                exportFileName={`ventas_comprobantes_${mesSel}_${moneda}`}
-                noDataText={docsLoading ? "Cargando…" : "Sin comprobantes en esta moneda."}
+                exportFileName={`consolidado_ventas_${mesSel || anio}`}
+                noDataText={docsLoading ? "Cargando…" : "Sin comprobantes."}
               />
             </section>
           )}
@@ -382,5 +486,11 @@ const styles = {
   kpiTitulo: { color: "#64748b", fontSize: 13 },
   kpiValor: { color: "#1f3b57", fontSize: 24, fontWeight: 700, margin: "4px 0" },
   kpiDetalle: { color: "#40566d", fontSize: 13 },
+  subtabs: { display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" as const },
+  subtab: { background: "#eef2f7", color: "#40566d", border: "1px solid #d8dee8", borderRadius: 6, padding: "8px 14px", cursor: "pointer" },
+  subtabActiva: { background: "#1f6f8b", color: "#fff", border: "1px solid #1f6f8b", borderRadius: 6, padding: "8px 14px", cursor: "pointer", fontWeight: 600 },
+  graficos: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 20, margin: '16px 0' },
+  grafico: { border: '1px solid #e5e9f0', borderRadius: 8, padding: 12 },
+  subheading: { margin: '0 0 8px', color: '#1f3b57', fontSize: 15 },
   totalLinea: { color: "#40566d", marginTop: 0 },
 };

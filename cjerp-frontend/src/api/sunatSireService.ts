@@ -58,6 +58,7 @@ export type SunatSirePruebaResultado = {
 /** Montos en la moneda REAL de los comprobantes: nunca se convierten ni se suman monedas distintas. */
 export type SunatVentasMontos = {
   moneda: string;
+  empresa: string;
   comprobantes: number;
   afecto: number;
   inafecto: number;
@@ -91,6 +92,7 @@ export type SunatDocumentoDetalle = {
   otros: number;
   total: number;
   moneda?: string;
+  empresa?: string;
   tipoCambio?: number;
   estadoComprobante?: string;
   archivoOrigen?: string;

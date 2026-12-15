@@ -54,6 +54,8 @@ public sealed class CxcResumenVentasDto
 public class CxcResumenVentasMontosDto
 {
     public string Moneda { get; set; } = string.Empty;
+    /// <summary>Empresa del grupo según dbo.SunatClienteEmpresa; 'SIN CLASIFICAR' si el RUC no está.</summary>
+    public string Empresa { get; set; } = "SIN CLASIFICAR";
     public int Comprobantes { get; set; }
     public decimal Afecto { get; set; }
     public decimal Inafecto { get; set; }
@@ -94,6 +96,7 @@ public sealed class CxcDocumentoDetalleDto
     public decimal Otros { get; set; }
     public decimal Total { get; set; }
     public string? Moneda { get; set; }
+    public string Empresa { get; set; } = "SIN CLASIFICAR";
     public decimal? TipoCambio { get; set; }
     public string? EstadoComprobante { get; set; }
     public string? ArchivoOrigen { get; set; }
