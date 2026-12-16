@@ -4,6 +4,10 @@ namespace CjERP.Application.Interfaces.Repositories;
 
 public interface IPlanillaBoletaRepository
 {
+    Task<IReadOnlyList<PlanillaBoletaPersonalDto>> ListarPersonalActivoConBoletaAsync(string periodo, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<string>> ListarPeriodosAsync(CancellationToken cancellationToken = default);
+
     Task<PlanillaXmlResultadoDto> ImportarXmlAsync(
         string nombreArchivo,
         string xml,

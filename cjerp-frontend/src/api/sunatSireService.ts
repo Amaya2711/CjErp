@@ -101,6 +101,35 @@ export type SunatDocumentoDetalle = {
 
 export type SunatSireEmpresa = { ruc: string; completa: boolean };
 
+export type CxpCargaFila = {
+  linea: number; estado: string; motivo?: string | null; advertencia?: string | null; carSunat: string; rucComprador?: string | null;
+  fechaEmision?: string | null; tipoCp?: string | null; serieCp?: string | null; nroCp?: string | null; nroDocProveedor?: string | null;
+  razonSocialProveedor?: string | null; moneda?: string | null; tipoCambio?: number | null; totalCp: number;
+};
+export type CxpCargaTotal = { rucComprador: string; moneda: string; comprobantes: number; total: number };
+export type CxpCargaResultado = {
+  soloAnalizar: boolean; grabado: boolean; totalFilas: number; nuevos: number; yaExisten: number; repetidosEnArchivo: number; invalidos: number;
+  insertados: number; conAdvertencia: number; periodos: string[]; rucsComprador: string[]; totales: CxpCargaTotal[]; mensaje: string; filas: CxpCargaFila[];
+};
+export type CxpMontos = {
+  moneda: string; empresa: string; comprobantes: number; baseGravada: number; noGravado: number; igv: number; otros: number; total: number; totalSoles?: number | null;
+};
+export type CxpResumenMes = CxpMontos & { periodo: string };
+export type CxpResumenProveedor = CxpMontos & { periodo: string; nroDocProveedor: string; razonSocialProveedor: string };
+export type CxpResumen = { anio: number; ultimaCarga?: string | null; meses: CxpResumenMes[]; proveedores: CxpResumenProveedor[] };
+
+/** Comprobante de compra cargado, con su moneda real y el equivalente en soles (TC del registro) en columna aparte. */
+export type CxpDocumentoDetalle = {
+  carSunat: string; periodo?: string | null; empresa?: string | null; rucComprador?: string | null; fechaEmision?: string | null; fechaVencimiento?: string | null;
+  tipoCp?: string | null; serieCp?: string | null; nroCp?: string | null; nroDocProveedor?: string | null; razonSocialProveedor?: string | null;
+  baseGravada: number; noGravado: number; igv: number; otros: number; total: number; moneda?: string | null; tipoCambio?: number | null;
+  totalSoles?: number | null; estadoComprobante?: string | null; archivoOrigen?: string | null; fechaCarga: string;
+  /** Control de declaración ante SUNAT (script Finanzas/26). */
+  declarada?: boolean; periodoDeclaracion?: string | null; fechaDeclaracion?: string | null; usuarioDeclaracion?: string | null;
+};
+export type CxpDocumentoClave = { rucComprador: string; carSunat: string };
+export type CxpDeclaracionResultado = { solicitados: number; actualizados: number; sinCambio: number; mensaje: string };
+
 const BASE_URL = "/admin/sunat-sire";
 
 export const sunatSireService = {
@@ -135,5 +164,20 @@ export const sunatSireService = {
   /** Descarga y ANALIZA el periodo sin grabar nada. */
   probarVentas(periodo: string, ruc?: string) {
     return httpClient.post<SunatSirePruebaResultado>(`${BASE_URL}/probar-ventas`, { periodo, ruc: ruc || null }, { timeout: 300000 });
+  },
+  /** Compras (RCE): descarga la propuesta del periodo por la API SIRE; con soloAnalizar no graba, si no la graba en dbo.CxpDocumentos. */
+  descargarCompras(periodo: string, ruc: string | undefined, soloAnalizar: boolean) {
+    return httpClient.post<CxpCargaResultado>(`${BASE_URL}/compras/descargar`, { periodo, ruc: ruc || null, soloAnalizar }, { timeout: 300000 });
+  },
+  obtenerResumenCompras(anio: number) {
+    return httpClient.get<CxpResumen>(`${BASE_URL}/compras/resumen`, { params: { anio }, timeout: 30000 });
+  },
+  /** Comprobantes de compra de un periodo (yyyyMM) ya cargados en dbo.CxpDocumentos. */
+  /** Marca (declarada = true, con periodoDeclaracion yyyyMM) o desmarca documentos de compra como declarados ante SUNAT. */
+  declararCompras(documentos: CxpDocumentoClave[], declarada: boolean, periodoDeclaracion?: string) {
+    return httpClient.post<CxpDeclaracionResultado>(`${BASE_URL}/compras/declaracion`, { documentos, declarada, periodoDeclaracion: periodoDeclaracion || null }, { timeout: 120000 });
+  },
+  obtenerDocumentosCompras(periodo: string) {
+    return httpClient.get<CxpDocumentoDetalle[]>(`${BASE_URL}/compras/documentos-periodo`, { params: { periodo }, timeout: 30000 });
   },
 };

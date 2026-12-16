@@ -13,13 +13,103 @@ public class PlanillaBoletaController : ControllerBase
 {
     private readonly IPlanillaBoletaService _planillaBoletaService;
     private readonly ILogger<PlanillaBoletaController> _logger;
+    private readonly ISegPermisoAccionService _permisoAccionService;
+
+    private const string RutaPagina = "/recursoshumanos/planillas";
+    private const string ClaveTabBoletas = "tab.boletas";
 
     public PlanillaBoletaController(
         IPlanillaBoletaService planillaBoletaService,
-        ILogger<PlanillaBoletaController> logger)
+        ILogger<PlanillaBoletaController> logger,
+        ISegPermisoAccionService permisoAccionService)
     {
         _planillaBoletaService = planillaBoletaService;
         _logger = logger;
+        _permisoAccionService = permisoAccionService;
+    }
+
+    /// <summary>Pestaña "Boletas de pago": solo con permiso explícito tab.boletas (SegPermisoAccion, por empleado). Sin bypass por rol.</summary>
+    private async Task<bool> TieneAccesoTabBoletasAsync()
+    {
+        var ids = new HashSet<int>();
+        foreach (var claim in new[] { "IdEmpleadoCj", "CodEmp", "codEmp", "IdEmpleado" })
+        {
+            if (int.TryParse(User.FindFirstValue(claim), out var id) && id > 0)
+            {
+                ids.Add(id);
+            }
+        }
+
+        foreach (var id in ids)
+        {
+            var permisos = await _permisoAccionService.ListarAsync(RutaPagina, null, id);
+            if (permisos.Any(p =>
+                    p.IdEmpleado.HasValue && p.EsActivo && p.PuedeVer && p.PuedeEjecutar &&
+                    string.Equals((p.ClaveAccion ?? string.Empty).Trim(), ClaveTabBoletas, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private IActionResult SinAccesoBoletas() =>
+        StatusCode(StatusCodes.Status403Forbidden, new
+        {
+            success = false,
+            message = "No tiene permiso para la pestaña Boletas de pago."
+        });
+
+    [HttpGet("boletas/periodos")]
+    public async Task<IActionResult> ListarPeriodos(CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoTabBoletasAsync()) return SinAccesoBoletas();
+        var data = await _planillaBoletaService.ListarPeriodosAsync(cancellationToken);
+        return Ok(new { success = true, message = "Periodos obtenidos.", data });
+    }
+
+    [HttpGet("boletas/personal")]
+    public async Task<IActionResult> ListarPersonal([FromQuery] string periodo, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoTabBoletasAsync()) return SinAccesoBoletas();
+        if (string.IsNullOrWhiteSpace(periodo))
+        {
+            return BadRequest(new { success = false, message = "Debe indicar el periodo." });
+        }
+
+        var data = await _planillaBoletaService.ListarPersonalActivoConBoletaAsync(periodo, cancellationToken);
+        return Ok(new { success = true, message = "Personal obtenido.", data });
+    }
+
+    [HttpGet("boletas/{idBoleta:int}/pdf")]
+    public async Task<IActionResult> DescargarPdfBoleta(int idBoleta, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoTabBoletasAsync()) return SinAccesoBoletas();
+        try
+        {
+            var pdfBytes = await _planillaBoletaService.GenerarPdfBoletaAsync(idBoleta, cancellationToken);
+            return File(pdfBytes, "application/pdf", $"Boleta_{idBoleta}.pdf");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return NotFound(new { success = false, message = ex.Message });
+        }
+    }
+
+    [HttpGet("boletas/zip/{periodo}")]
+    public async Task<IActionResult> DescargarZipBoletas(string periodo, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoTabBoletasAsync()) return SinAccesoBoletas();
+        try
+        {
+            var zipBytes = await _planillaBoletaService.GenerarZipPeriodoAsync(periodo, cancellationToken);
+            return File(zipBytes, "application/zip", $"Boletas_{periodo.Replace("-", string.Empty).Replace("/", string.Empty)}.zip");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return NotFound(new { success = false, message = ex.Message });
+        }
     }
 
     [HttpPost("validar-xml")]

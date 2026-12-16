@@ -2517,6 +2517,12 @@ export default function PagosV2Page() {
       const codigo = String(row.estadoCodigo ?? "").trim();
       const nombreRecibido = String(row.estadoNombre ?? "").trim();
 
+      // Solo en Total Órdenes: si la OC está pendiente de 1ra/2da validación se muestra "OC x Aprobar"
+      // en lugar del estado real (no cambia Planilla.Estado ni el código usado por filtros y reglas).
+      if (activeTab === "resumen" && ocPendienteDeAprobar(row)) {
+        return "OC x Aprobar";
+      }
+
       // El SP puede devolver únicamente Estado (código). En ese caso, el
       // nombre visible procede del catálogo MAESTRO/ESTADO, sin alterar el
       // código usado por los filtros ni por las reglas de la pantalla.
@@ -2526,7 +2532,7 @@ export default function PagosV2Page() {
 
       return nombresEstadoPlanilla.get(codigo) || nombreRecibido || "Sin estado";
     },
-    [nombresEstadoPlanilla]
+    [nombresEstadoPlanilla, activeTab]
   );
   const filtroFechaPorDeposito = filters.estado.length === 1 && filters.estado[0] === ESTADO_PAGADO;
 
@@ -4753,7 +4759,7 @@ export default function PagosV2Page() {
       visible: showEstadoPlanilla,
       calculateCellValue: getEstadoPlanillaNombre,
       cellRender: (value, row) => {
-        const rowTheme = getStateColor(row.estado);
+        const rowTheme = activeTab === "resumen" && ocPendienteDeAprobar(row) ? TAB_THEME.ocpendiente : getStateColor(row.estado);
         return (
           <span style={{ ...styles.stateBadge, color: rowTheme.accent, background: rowTheme.soft, borderColor: rowTheme.border }}>
             {String(value)}

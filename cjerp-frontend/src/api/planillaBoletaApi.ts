@@ -53,3 +53,37 @@ export async function descargarZipPeriodo(periodo: string): Promise<Blob> {
     timeout: 120000,
   });
 }
+
+export type PlanillaBoletaPersonalDto = {
+  idEmpleado: number;
+  nombreEmpleado: string;
+  nroDocumento: string;
+  empresa: string;
+  idBoleta?: number | null;
+  netoPagar?: number | null;
+};
+
+export async function listarPeriodosBoletas(): Promise<string[]> {
+  return await httpClient.get<string[]>(`${BASE_URL}/boletas/periodos`);
+}
+
+export async function listarPersonalBoletas(periodo: string): Promise<PlanillaBoletaPersonalDto[]> {
+  return await httpClient.get<PlanillaBoletaPersonalDto[]>(`${BASE_URL}/boletas/personal`, {
+    params: { periodo },
+    timeout: 120000,
+  });
+}
+
+export async function descargarPdfBoletaPersonal(idBoleta: number): Promise<Blob> {
+  return await httpClient.get<Blob>(`${BASE_URL}/boletas/${idBoleta}/pdf`, {
+    responseType: "blob",
+    timeout: 120000,
+  });
+}
+
+export async function descargarZipBoletasPeriodo(periodo: string): Promise<Blob> {
+  return await httpClient.get<Blob>(`${BASE_URL}/boletas/zip/${encodeURIComponent(periodo)}`, {
+    responseType: "blob",
+    timeout: 300000,
+  });
+}

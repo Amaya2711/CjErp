@@ -294,6 +294,10 @@ export default function SolicitudTab() {
       setError("Ingrese una cantidad entera (sin decimales) mayor o igual a cero.");
       return null;
     }
+    if (cantidad > maximo && maximo <= 0) {
+      setError("El material no tiene stock disponible; no se puede solicitar.");
+      return null;
+    }
     if (cantidad > maximo) {
       setError(`La cantidad no puede superar el saldo (${maximo}).`);
       return null;
@@ -502,7 +506,7 @@ export default function SolicitudTab() {
         serie: "",
         origen: "Stock disponible",
         disponible: Math.max(0, libreDe(reservadoPorCod, c.codPap, c.disponible, c.cantSol)),
-        estado: "",
+        estado: c.disponible - (reservadoPorCod.get(c.codPap) ?? 0) + c.cantSol <= 0 && c.cantSol === 0 ? "SIN STOCK" : "",
         cantSol: c.cantSol,
         prioridad: 1,
         stockDisponible: c.disponible - (reservadoPorCod.get(c.codPap) ?? 0),
@@ -550,7 +554,13 @@ export default function SolicitudTab() {
       { dataField: "unidadMedida", caption: "UM", width: 60, allowEditing: false },
       { dataField: "serie", caption: "Serie", width: 140, allowEditing: false },
       { dataField: "origen", caption: "Site origen", width: 200, allowEditing: false },
-      { dataField: "estado", caption: "Estado", width: 140, allowEditing: false },
+      {
+        dataField: "estado",
+        caption: "Estado",
+        width: 140,
+        allowEditing: false,
+        cellStyle: (v) => (v === "SIN STOCK" ? { fontWeight: 700, color: "#B91C1C" } : {}),
+      },
       { dataField: "pedidoSap", caption: "Pedido SAP", width: 120, allowEditing: false },
       { dataField: "idSite", caption: "Site", width: 90, allowEditing: false },
       { dataField: "region", caption: "Región", width: 90, allowEditing: false },

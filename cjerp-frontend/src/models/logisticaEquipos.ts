@@ -373,6 +373,8 @@ export type CampoConsulta = {
   porSolicitud?: boolean;
   /** true = solo materiales con código 10 o 40 (x Foliar). */
   soloEquipos?: boolean;
+  /** Filtro por serie (coincidencia parcial). Reporte de la página Aprobar. */
+  serie?: string;
 };
 
 /** Dashboard de logística de equipos: resumen ejecutivo de solicitudes y x Campo. */

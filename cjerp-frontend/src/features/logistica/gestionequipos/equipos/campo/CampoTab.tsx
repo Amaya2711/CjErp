@@ -157,6 +157,9 @@ export default function CampoTab({
   const [fechaIni, setFechaIni] = useState(hoyIso());
   const [fechaFin, setFechaFin] = useState(hoyIso());
   const [usaRelacion, setUsaRelacion] = useState(false);
+  // Reporte: filtro por serie (coincidencia parcial).
+  const [usaSerie, setUsaSerie] = useState(false);
+  const [serie, setSerie] = useState("");
   // Reporte: "Total" = toda la información sin filtros (como el sistema antiguo); luego se descarga con Exportar de la grilla.
   const [total, setTotal] = useState(false);
   const [relacion, setRelacion] = useState<FiltroOperativoValue>({});
@@ -178,8 +181,13 @@ export default function CampoTab({
       setError("Seleccione la relación cliente-proyecto-site.");
       return;
     }
-    if (esReporte && !total && !usaSolicitudes && !usaFecha && !usaRelacion) {
-      setError("Active al menos un filtro (Solicitud(es), Fecha de creación, Cliente-proyecto-site) o Total, y pulse Buscar.");
+    const serieBuscada = esReporte && usaSerie ? serie.trim() : "";
+    if (esReporte && usaSerie && !serieBuscada) {
+      setError("Escriba la serie a buscar.");
+      return;
+    }
+    if (esReporte && !total && !usaSolicitudes && !usaFecha && !usaRelacion && !serieBuscada) {
+      setError("Active al menos un filtro (Solicitud(es), Fecha de creación, Cliente-proyecto-site, Serie) o Total, y pulse Buscar.");
       return;
     }
     setCargando(true);
@@ -198,6 +206,7 @@ export default function CampoTab({
         estados,
         porSolicitud,
         soloEquipos,
+        serie: serieBuscada || undefined,
       });
       setFilas(data.map(aFila));
       setSeleccion([]);
@@ -206,7 +215,7 @@ export default function CampoTab({
     } finally {
       setCargando(false);
     }
-  }, [total, usaSolicitudes, solicitudes, usaFecha, fechaIni, fechaFin, usaRelacion, relacion, idEstadoConsulta, esReporte]);
+  }, [total, usaSolicitudes, solicitudes, usaFecha, fechaIni, fechaFin, usaRelacion, relacion, idEstadoConsulta, esReporte, usaSerie, serie]);
 
   // Como en el formulario antiguo, al abrir la pestaña se cargan las líneas pendientes.
   useEffect(() => {
@@ -599,6 +608,25 @@ export default function CampoTab({
         </label>
         <input type="date" value={fechaIni} disabled={!usaFecha} onChange={(e) => setFechaIni(e.target.value)} style={styles.input} />
         <input type="date" value={fechaFin} disabled={!usaFecha} onChange={(e) => setFechaFin(e.target.value)} style={styles.input} />
+        {esReporte && (
+          <>
+            <label style={styles.check}>
+              <input type="checkbox" checked={usaSerie} onChange={(e) => setUsaSerie(e.target.checked)} />
+              Serie
+            </label>
+            <input
+              value={serie}
+              disabled={!usaSerie}
+              onChange={(e) => setSerie(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void buscar();
+              }}
+              placeholder="Serie"
+              title="Líneas que contienen esa serie (coincidencia parcial)."
+              style={{ ...styles.input, width: 160 }}
+            />
+          </>
+        )}
       </div>
 
       <div style={styles.panel}>

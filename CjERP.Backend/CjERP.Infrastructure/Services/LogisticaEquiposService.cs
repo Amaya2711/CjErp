@@ -11,6 +11,8 @@ namespace CjERP.Infrastructure.Services;
 public class LogisticaEquiposService : ILogisticaEquiposService
 {
     private const string MaterialListarSp = "dbo.sp_Logistica_Material_Listar";
+    private const string MaterialGuardarSp = "dbo.sp_Logistica_Material_Guardar";
+    private const string MaterialEliminarSp = "dbo.sp_Logistica_Material_Eliminar";
     private const string StockConsultarSp = "dbo.sp_Logistica_Stock_Consultar";
     private const string StockDescuadresSp = "dbo.sp_Logistica_Stock_Descuadres";
     private const string IngresoCatalogosSp = "dbo.sp_Logistica_Ingreso_Catalogos";
@@ -70,6 +72,36 @@ public class LogisticaEquiposService : ILogisticaEquiposService
                 CommandType.StoredProcedure,
                 cancellationToken,
                 commandTimeout: 60));
+    }
+
+    public async Task<LogisticaMaterialDto> GuardarMaterialAsync(
+        LogisticaMaterialGuardarDto material,
+        string usuario,
+        CancellationToken cancellationToken = default)
+    {
+        var parametros = new DynamicParameters();
+        parametros.Add("@CodPap", NullIfWhiteSpace(material.CodPap), DbType.String);
+        parametros.Add("@NombreMaterial", NullIfWhiteSpace(material.NombreMaterial), DbType.String);
+        parametros.Add("@UnidadMedida", NullIfWhiteSpace(material.UnidadMedida), DbType.String);
+        parametros.Add("@Usuario", usuario, DbType.String);
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        return await EjecutarAsync(() => connection.QuerySingleAsync<LogisticaMaterialDto>(
+            _sqlCommandFactory.Create(MaterialGuardarSp, parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 30)));
+    }
+
+    public async Task EliminarMaterialAsync(
+        string codPap,
+        string usuario,
+        CancellationToken cancellationToken = default)
+    {
+        var parametros = new DynamicParameters();
+        parametros.Add("@CodPap", NullIfWhiteSpace(codPap), DbType.String);
+        parametros.Add("@Usuario", usuario, DbType.String);
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        await EjecutarAsync(() => connection.ExecuteAsync(
+            _sqlCommandFactory.Create(MaterialEliminarSp, parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 30)));
     }
 
     public async Task<IEnumerable<LogisticaStockDto>> ConsultarStockAsync(
@@ -565,6 +597,9 @@ public class LogisticaEquiposService : ILogisticaEquiposService
             parametros.Add("@PorSolicitud", true);
         if (consulta.SoloEquipos)
             parametros.Add("@SoloEquipos", true);
+        // Solo se envia cuando se pide (requiere el script 20 actualizado con @Serie).
+        if (NullIfWhiteSpace(consulta.Serie) is { } serie)
+            parametros.Add("@Serie", serie);
         return await EjecutarAsync(() => connection.QueryAsync<LogisticaCampoLineaDto>(
             _sqlCommandFactory.Create(
                 CampoConsultarSp,

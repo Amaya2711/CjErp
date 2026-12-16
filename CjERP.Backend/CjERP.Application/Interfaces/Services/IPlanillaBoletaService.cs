@@ -4,6 +4,10 @@ namespace CjERP.Application.Interfaces.Services;
 
 public interface IPlanillaBoletaService
 {
+    Task<IReadOnlyList<PlanillaBoletaPersonalDto>> ListarPersonalActivoConBoletaAsync(string periodo, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<string>> ListarPeriodosAsync(CancellationToken cancellationToken = default);
+
     Task<PlanillaXmlCargaMasivaResponseDto> ValidarXmlMasivoAsync(
         IReadOnlyList<PlanillaXmlArchivoDto> archivos,
         string usuario,

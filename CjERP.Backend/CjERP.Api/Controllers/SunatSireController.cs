@@ -22,6 +22,7 @@ public sealed class SunatSireController : ControllerBase
 {
     private readonly ISunatSireClient _sire;
     private readonly ICxcCargaService _cxcCarga;
+    private readonly ICxpComprasService _cxpCompras;
     private readonly ISunatSireJobScheduler _scheduler;
     private readonly ISunatSireJobRepository _repository;
     private readonly IReporteAutomaticoService _reporteAutomaticoService;
@@ -35,6 +36,7 @@ public sealed class SunatSireController : ControllerBase
     public SunatSireController(
         ISunatSireClient sire,
         ICxcCargaService cxcCarga,
+        ICxpComprasService cxpCompras,
         ISunatSireJobScheduler scheduler,
         ISunatSireJobRepository repository,
         IReporteAutomaticoService reporteAutomaticoService,
@@ -46,6 +48,7 @@ public sealed class SunatSireController : ControllerBase
         _cache = cache;
         _sire = sire;
         _cxcCarga = cxcCarga;
+        _cxpCompras = cxpCompras;
         _scheduler = scheduler;
         _repository = repository;
         _reporteAutomaticoService = reporteAutomaticoService;
@@ -176,6 +179,101 @@ public sealed class SunatSireController : ControllerBase
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
         {
             return StatusCode(500, new { success = false, message = "Falta la tabla dbo.CxcDocumentos (script Database/Finanzas/08)." });
+        }
+    }
+
+    /// <summary>
+    /// Descarga la propuesta del RCE (compras) del periodo por la API SIRE y la graba en dbo.CxpDocumentos
+    /// (o solo la analiza con SoloAnalizar = true). No hay carga manual de archivos.
+    /// </summary>
+    [HttpPost("compras/descargar")]
+    public async Task<IActionResult> DescargarCompras([FromBody] SunatSireComprasRequestDto request, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+
+        try
+        {
+            var archivo = await _sire.DescargarPropuestaComprasAsync(request.Periodo?.Trim() ?? string.Empty, request.Ruc, cancellationToken);
+            var data = await _cxpCompras.CargarAsync(new CxcCargaSireRequestDto
+            {
+                NombreArchivo = $"SIRE_RCE_{archivo.Periodo}_{archivo.NumTicket}.txt",
+                Contenido = archivo.Contenido,
+                SoloAnalizar = request.SoloAnalizar
+            }, UsuarioActual(), cancellationToken);
+            return Ok(new { success = true, message = data.Mensaje, data });
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeoutException)
+        {
+            _logger.LogWarning("Descarga SIRE compras fallo: {Mensaje}", ex.Message);
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
+        {
+            return StatusCode(500, new { success = false, message = "Falta la tabla dbo.CxpDocumentos (script Database/Finanzas/25)." });
+        }
+    }
+
+    /// <summary>Resumen de compras del año por mes y por proveedor, separado por moneda (equivalente en soles con el TC del registro, en columna aparte).</summary>
+    [HttpGet("compras/resumen")]
+    public async Task<IActionResult> ResumenCompras([FromQuery] int? anio, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        try
+        {
+            var data = await _cxpCompras.ObtenerResumenAsync(anio ?? DateTime.Now.Year, cancellationToken);
+            return Ok(new { success = true, data });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
+        {
+            return StatusCode(500, new { success = false, message = "Falta la tabla dbo.CxpDocumentos (script Database/Finanzas/25)." });
+        }
+    }
+
+    /// <summary>Detalle de comprobantes de compra de un periodo yyyyMM.</summary>
+    [HttpGet("compras/documentos-periodo")]
+    public async Task<IActionResult> DocumentosCompras([FromQuery] string periodo, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        try
+        {
+            var data = await _cxpCompras.ListarDetallePeriodoAsync(periodo, cancellationToken);
+            return Ok(new { success = true, data });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 207)
+        {
+            return StatusCode(500, new { success = false, message = "Falta ejecutar el script Database/Finanzas/26 (columnas de declaracion de CxpDocumentos)." });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
+        {
+            return StatusCode(500, new { success = false, message = "Falta la tabla dbo.CxpDocumentos (script Database/Finanzas/25)." });
+        }
+    }
+
+    /// <summary>Marca o desmarca documentos de compra como declarados ante SUNAT (individual o masivo), con su periodo de declaracion (yyyyMM).</summary>
+    [HttpPost("compras/declaracion")]
+    public async Task<IActionResult> DeclararCompras([FromBody] CxpDeclaracionRequestDto request, CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        try
+        {
+            var data = await _cxpCompras.MarcarDeclaracionAsync(request, UsuarioActual(), cancellationToken);
+            return Ok(new { success = true, message = data.Mensaje, data });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 207 or 208 or 547)
+        {
+            return StatusCode(500, new { success = false, message = "Falta ejecutar el script Database/Finanzas/26 (columnas de declaracion de CxpDocumentos)." });
         }
     }
 

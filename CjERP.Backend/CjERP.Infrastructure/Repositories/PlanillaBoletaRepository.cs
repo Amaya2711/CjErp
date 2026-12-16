@@ -384,6 +384,69 @@ public sealed class PlanillaBoletaRepository : IPlanillaBoletaRepository
                 commandTimeout: 120));
     }
 
+    public async Task<IReadOnlyList<PlanillaBoletaPersonalDto>> ListarPersonalActivoConBoletaAsync(
+        string periodo,
+        CancellationToken cancellationToken = default)
+    {
+        var tokens = BuildPeriodoTokens(periodo);
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        var columns = await GetPlanillaBoletaCabeceraColumnsAsync(connection, cancellationToken);
+        var idActivoFilter = columns.Contains("IdActivo") ? "AND ISNULL(cab.IdActivo, 1) = 1" : string.Empty;
+
+        // Personal activo = EmpleadoCj con IdActivo = 1 y cargo 50 (PROPIO, el que tiene planilla). La boleta se enlaza por nro. de documento.
+        var sql = $"""
+            SELECT
+                emp.IdEmpleado,
+                ISNULL(emp.NombreEmpleado, '') AS NombreEmpleado,
+                LTRIM(RTRIM(ISNULL(emp.NroDocumento, ''))) AS NroDocumento,
+                ISNULL(empConst.ValorIni, '') AS Empresa,
+                bol.IdBoleta,
+                bol.NetoPagar
+            FROM dbo.EmpleadoCj emp
+            LEFT JOIN dbo.EmpleadoCjDetalle det ON det.IdEmpleadoCj = emp.IdEmpleado
+            LEFT JOIN dbo.Constante empConst
+                ON empConst.Campo = 'EMPRESA_CJ' AND det.IdEmpresaCj = empConst.Correlativo
+            OUTER APPLY (
+                SELECT TOP 1 cab.IdBoleta, cab.NetoPagar
+                FROM dbo.PlanillaBoletaCabecera cab
+                WHERE REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(cab.Periodo, ''))), '-', ''), '/', '') IN @Tokens
+                  AND LTRIM(RTRIM(ISNULL(cab.NumeroDocumento, ''))) = LTRIM(RTRIM(ISNULL(emp.NroDocumento, '')))
+                  {idActivoFilter}
+                ORDER BY cab.IdBoleta DESC
+            ) bol
+            WHERE ISNULL(emp.IdActivo, 1) = 1 AND emp.IdCargo = 50
+            ORDER BY ISNULL(emp.NombreEmpleado, ''), emp.IdEmpleado
+            """;
+
+        var rows = await connection.QueryAsync<PlanillaBoletaPersonalDto>(
+            _sqlCommandFactory.Create(
+                sql,
+                new { Tokens = tokens.Length == 0 ? new[] { "__sin_periodo__" } : tokens },
+                CommandType.Text,
+                cancellationToken,
+                commandTimeout: 120));
+
+        return rows.ToList();
+    }
+
+    public async Task<IReadOnlyList<string>> ListarPeriodosAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        var rows = await connection.QueryAsync<string>(
+            _sqlCommandFactory.Create(
+                """
+                SELECT DISTINCT LTRIM(RTRIM(Periodo)) AS Periodo
+                FROM dbo.PlanillaBoletaCabecera
+                WHERE Periodo IS NOT NULL AND LTRIM(RTRIM(Periodo)) <> ''
+                """,
+                null,
+                CommandType.Text,
+                cancellationToken,
+                commandTimeout: 60));
+
+        return rows.OrderByDescending(p => p, StringComparer.Ordinal).ToList();
+    }
+
     public async Task<IReadOnlyList<int>> ListarBoletasPorPeriodoAsync(string periodo, CancellationToken cancellationToken = default)
     {
         await using var connection = _sqlCommandFactory.CreateConnection();

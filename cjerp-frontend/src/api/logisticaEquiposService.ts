@@ -43,6 +43,15 @@ export async function listarMaterialesLogistica(texto?: string, soloActivos = tr
   });
 }
 
+/** Alta (sin codPap) o edición (con codPap) de un material de consumo. */
+export async function guardarMaterialLogistica(material: { codPap?: string; nombreMaterial: string; unidadMedida?: string }) {
+  return await httpClient.post<LogisticaMaterial>("/logistica/equipos/materiales", material);
+}
+
+export async function eliminarMaterialLogistica(codPap: string) {
+  return await httpClient.delete<boolean>(`/logistica/equipos/materiales/${encodeURIComponent(codPap)}`);
+}
+
 export async function consultarStockLogistica(texto?: string, soloConSaldo = true) {
   return await httpClient.get<LogisticaStock[]>("/logistica/equipos/stock", {
     params: { texto: texto?.trim() || undefined, soloConSaldo },

@@ -264,6 +264,8 @@ public class LogisticaCampoConsultaDto
     public bool PorSolicitud { get; set; }
     /// <summary>true = solo materiales con CodPap que empieza con 10 o 40 (x Foliar).</summary>
     public bool SoloEquipos { get; set; }
+    /// <summary>Filtro por serie (coincidencia parcial). Reporte de la pagina Aprobar.</summary>
+    public string? Serie { get; set; }
 }
 
 public class LogisticaCampoLineaDto

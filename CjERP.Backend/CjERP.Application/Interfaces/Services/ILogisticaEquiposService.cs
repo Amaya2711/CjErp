@@ -10,6 +10,16 @@ public interface ILogisticaEquiposService
         bool soloActivos,
         CancellationToken cancellationToken = default);
 
+    Task<LogisticaMaterialDto> GuardarMaterialAsync(
+        LogisticaMaterialGuardarDto material,
+        string usuario,
+        CancellationToken cancellationToken = default);
+
+    Task EliminarMaterialAsync(
+        string codPap,
+        string usuario,
+        CancellationToken cancellationToken = default);
+
     Task<IEnumerable<LogisticaStockDto>> ConsultarStockAsync(
         string? texto,
         bool soloConSaldo,

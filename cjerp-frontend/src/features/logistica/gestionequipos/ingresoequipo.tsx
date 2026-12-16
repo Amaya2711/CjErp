@@ -1,5 +1,6 @@
 import EtapasPage, { type EtapaTab } from "./equipos/EtapasPage";
 import EstadoTab from "./equipos/ingreso/EstadoTab";
+import MaterialesTab from "./equipos/ingreso/MaterialesTab";
 import PedidoTab from "./equipos/ingreso/PedidoTab";
 import SeriesTab from "./equipos/ingreso/SeriesTab";
 import HistorialTab from "./equipos/solicitud/HistorialTab";
@@ -39,6 +40,7 @@ export const ETAPAS: EtapaTab[] = [
       />
     ),
   },
+  { key: "materiales", label: "Materiales", content: <MaterialesTab /> },
   { key: "consulta", label: "Consulta", content: <HistorialTab soloConsulta stateKey="logistica-ingreso-consulta-v1" /> },
 ];
 

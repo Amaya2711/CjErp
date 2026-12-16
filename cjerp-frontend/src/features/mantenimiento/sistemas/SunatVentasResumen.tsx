@@ -60,7 +60,7 @@ export default function SunatVentasResumen() {
   const anioActual = new Date().getFullYear();
   const [anio, setAnio] = useState(anioActual);
   const [data, setData] = useState<SunatVentasResumen | null>(null);
-  const [moneda, setMoneda] = useState("");
+  const [monedaSel, setMonedaSel] = useState("");
   const [empresa, setEmpresa] = useState("");   // "" = todas
   const [igvModo, setIgvModo] = useState<IgvModo>("sin");
   const [loading, setLoading] = useState(false);
@@ -73,7 +73,7 @@ export default function SunatVentasResumen() {
       const result = await sunatSireService.obtenerResumenVentas(year);
       setData(result);
       const lista = Array.from(new Set(result.meses.map((m) => m.moneda || "SIN MONEDA")));
-      setMoneda((actual) => (actual && (actual === TODAS ? lista.length > 1 : lista.includes(actual)) ? actual : lista.length > 1 ? TODAS : lista[0] ?? ""));
+      setMonedaSel((actual) => actual || TODAS);
     } catch (e) {
       setData(null);
       setError(getHttpErrorMessage(e, "No se pudo cargar el resumen de ventas."));
@@ -91,11 +91,13 @@ export default function SunatVentasResumen() {
   const textoMeses = mesesSel.length > 3 ? `${mesesSel.length} meses` : [...mesesSel].sort().map((p) => MESES[Number(p.slice(4)) - 1]).join(", ");
 
   const monedas = useMemo(() => {
-    const lista = Array.from(new Set((data?.meses ?? []).map((m) => m.moneda || "SIN MONEDA")));
+    const lista = Array.from(new Set((data?.meses ?? []).filter((m) => !empresa || (m.empresa || "SIN CLASIFICAR") === empresa).map((m) => m.moneda || "SIN MONEDA")));
     return lista.sort((a, b) => (a === "PEN" ? -1 : b === "PEN" ? 1 : a.localeCompare(b)));
-  }, [data]);
+  }, [data, empresa]);
 
   const normaliza = (m: string) => m || "SIN MONEDA";
+  // Moneda efectiva: si la elegida no existe para la empresa filtrada, pasa a TODOS (varias) o a la única disponible.
+  const moneda = monedas.includes(monedaSel) || (monedaSel === TODAS && monedas.length > 1) ? monedaSel : monedas.length > 1 ? TODAS : monedas[0] ?? "";
   const todas = moneda === TODAS;
   const monedasSel = useMemo(() => (todas ? monedas : moneda ? [moneda] : []), [todas, monedas, moneda]);
   const colorMoneda = (mon: string) => COLORES_MONEDA[Math.max(0, monedas.indexOf(mon)) % COLORES_MONEDA.length];
@@ -356,7 +358,7 @@ export default function SunatVentasResumen() {
           </label>
           <label style={styles.label}>
             Moneda
-            <select value={moneda} onChange={(e) => setMoneda(e.target.value)} disabled={monedas.length === 0}>
+            <select value={moneda} onChange={(e) => setMonedaSel(e.target.value)} disabled={monedas.length === 0}>
               {monedas.length > 1 && <option value={TODAS}>TODOS</option>}
               {monedas.map((m) => (
                 <option key={m} value={m}>{m}</option>

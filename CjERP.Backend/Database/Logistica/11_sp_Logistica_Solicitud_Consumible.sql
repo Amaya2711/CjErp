@@ -21,13 +21,15 @@ BEGIN
          m.UnidadMedida,
          CAST(ISNULL(s.Disponible, 0) AS decimal(18,4))  AS Disponible
   FROM dbo.Material m
-  INNER JOIN dbo.MaterialStock s ON CAST(s.CodPap AS nvarchar(50)) = CAST(m.CodPap AS nvarchar(50))
+  -- LEFT JOIN: tambien se devuelven los consumibles activos SIN stock (Disponible = 0); la pantalla los marca "SIN STOCK"
+  -- y no permite solicitarlos. (Antes solo salian los de Disponible > 0 y un material recien creado no aparecia.)
+  LEFT JOIN dbo.MaterialStock s ON CAST(s.CodPap AS nvarchar(50)) = CAST(m.CodPap AS nvarchar(50))
   WHERE m.CodEstado = 1
     AND LEFT(CAST(m.CodPap AS nvarchar(50)), 2) = N'30'
-    AND ISNULL(s.Disponible, 0) > 0
     AND (@Texto IS NULL
          OR CAST(m.CodPap AS nvarchar(50)) LIKE @Texto + N'%'
          OR m.NombreMaterial LIKE N'%' + @Texto + N'%')
-  ORDER BY m.NombreMaterial;
+    AND (@Texto IS NOT NULL OR ISNULL(s.Disponible, 0) > 0)  -- sin texto, solo los que tienen stock (lista por defecto)
+  ORDER BY CASE WHEN ISNULL(s.Disponible, 0) > 0 THEN 0 ELSE 1 END, m.NombreMaterial;
 END;
 GO

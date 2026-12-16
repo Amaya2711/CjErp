@@ -191,6 +191,8 @@ export type GastoEditorRequest = {
   mode: "ver" | "editar";
   /** Registro de Planilla ya obtenido por la pantalla invocadora. */
   planillaRow?: Record<string, unknown>;
+  /** Si viene, reemplaza el estado mostrado (p. ej. "OC x Aprobar" cuando la OC no está aprobada del todo). */
+  estadoOcLabel?: string;
 };
 
 type GastosPageProps = {
@@ -4989,7 +4991,8 @@ const [busqueda, setBusqueda] = useState("");
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
                   {modo !== "nuevo" && (() => {
-                    const estadoActual = getEstadoLabel(estadoOptions, form.estado, form.estadoLabel);
+                    const estadoOcLabel = modo === "ver" ? editorRequest?.estadoOcLabel : undefined;
+                    const estadoActual = estadoOcLabel || getEstadoLabel(estadoOptions, form.estado, form.estadoLabel);
                     if (!estadoActual) return null;
                     const tone = getEstadoBadgeTone(Number(form.estado));
                     return (

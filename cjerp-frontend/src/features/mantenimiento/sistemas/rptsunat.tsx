@@ -12,6 +12,8 @@ import {
 import { getHttpErrorMessage } from "../../../utils/httpError";
 import { getConstantesPorCampo } from "../../../api/constantesService";
 import SunatVentasResumen from "./SunatVentasResumen";
+import SunatComprasTab from "./SunatComprasTab";
+import SunatAnalisisGerencial from "./SunatAnalisisGerencial";
 import SunatCotejoPeriodo from "./SunatCotejoPeriodo";
 
 type HistorialRow = {
@@ -54,7 +56,7 @@ export default function RptSunatPage() {
   const [empresas, setEmpresas] = useState<Array<SunatSireEmpresa & { nombre: string }>>([]);
   const [ruc, setRuc] = useState(""); // "" = todas las empresas
   const [prueba, setPrueba] = useState<SunatSirePruebaResultado | null>(null);
-  const [tab, setTab] = useState<"descarga" | "resumen" | "cotejo">("resumen");
+  const [tab, setTab] = useState<"descarga" | "resumen" | "compras" | "gerencial" | "cotejo">("resumen");
 
   const applyData = useCallback((c: SunatSireConfig, h: SunatSireLog[]) => {
     setConfig(c);
@@ -234,16 +236,31 @@ export default function RptSunatPage() {
   return (
     <AppPage title="SUNAT (SIRE) automático">
       <div role="tablist" style={styles.tabs}>
-        <button type="button" role="tab" aria-selected={tab === "resumen"} onClick={() => setTab("resumen")} style={tab === "resumen" ? styles.tabActiva : styles.tab}>
-          Reporte
+        <button type="button" role="tab" aria-selected={tab === "resumen" || tab === "descarga"} onClick={() => setTab("resumen")} style={tab === "resumen" || tab === "descarga" ? styles.tabActiva : styles.tab}>
+          Ventas
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "compras"} onClick={() => setTab("compras")} style={tab === "compras" ? styles.tabActiva : styles.tab}>
+          Compras
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "gerencial"} onClick={() => setTab("gerencial")} style={tab === "gerencial" ? styles.tabActiva : styles.tab}>
+          Análisis
         </button>
         {/* Pestaña «Cotejar periodo» oculta por decisión del usuario (el componente SunatCotejoPeriodo se conserva; para volver a mostrarla agregar aquí su botón con setTab("cotejo")). */}
-        <button type="button" role="tab" aria-selected={tab === "descarga"} onClick={() => setTab("descarga")} style={tab === "descarga" ? styles.tabActiva : styles.tab}>
-          Descarga automática
-        </button>
       </div>
 
+      {(tab === "resumen" || tab === "descarga") && (
+        <div role="tablist" style={styles.subtabs}>
+          {([["resumen", "Reporte de ventas"], ["descarga", "Descarga automática"]] as const).map(([k, t]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={tab === k ? styles.subtabActiva : styles.subtab}>
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
+
       {tab === "resumen" && <SunatVentasResumen />}
+      {tab === "compras" && <SunatComprasTab />}
+      {tab === "gerencial" && <SunatAnalisisGerencial />}
       {tab === "cotejo" && <SunatCotejoPeriodo />}
 
       {tab === "descarga" && (
@@ -251,8 +268,8 @@ export default function RptSunatPage() {
       <div style={styles.grid}>
         <section style={styles.section}>
           <h2 style={styles.heading}>Estado del job</h2>
-          <p><strong>Origen:</strong> API SIRE de SUNAT, Registro de Ventas (RVIE) · propuesta del periodo</p>
-          <p><strong>Destino:</strong> Documentos por cobrar (<code>CxcDocumentos</code>), sin duplicar por CAR SUNAT</p>
+          <p><strong>Origen:</strong> API SIRE de SUNAT · propuesta del periodo de Ventas (RVIE) y de Compras (RCE), de todas las empresas con credenciales completas</p>
+          <p><strong>Destino:</strong> Ventas en <code>CxcDocumentos</code> y compras en <code>CxpDocumentos</code>, sin duplicar por CAR SUNAT</p>
           <p><strong>Credenciales en el servidor:</strong> {config ? (config.credencialesConfiguradas ? "Configuradas" : "FALTAN (Sunat__Ruc, UsuarioSol, ClaveSol, ClientId, ClientSecret)") : "…"}</p>
           <p><strong>Empresas:</strong> {empresas.length ? empresas.map((e) => nombreEmpresa(e.ruc)).join(" · ") : "…"}</p>
           <p><strong>Estado:</strong> {config?.activo ? "ACTIVO" : "INACTIVO"}</p>
@@ -354,6 +371,9 @@ export default function RptSunatPage() {
 const styles = {
   tabs: { display: "flex", gap: 4, borderBottom: "1px solid #d8dee8", marginBottom: 20 },
   tab: { background: "transparent", color: "#40566d", border: 0, borderBottom: "3px solid transparent", padding: "10px 16px", cursor: "pointer", fontSize: 15 },
+  subtabs: { display: "flex", gap: 8, marginBottom: 16 },
+  subtab: { background: "#eef2f7", color: "#40566d", border: "1px solid #d8dee8", borderRadius: 6, padding: "8px 14px", cursor: "pointer" },
+  subtabActiva: { background: "#1f6f8b", color: "#fff", border: "1px solid #1f6f8b", borderRadius: 6, padding: "8px 14px", cursor: "pointer", fontWeight: 600 },
   tabActiva: { background: "transparent", color: "#1f6f8b", border: 0, borderBottom: "3px solid #1f6f8b", padding: "10px 16px", cursor: "pointer", fontSize: 15, fontWeight: 600 },
   grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 },
   section: { background: "#fff", border: "1px solid #d8dee8", borderRadius: 8, padding: 20, marginBottom: 20 },

@@ -53,6 +53,11 @@ public sealed class CxcCargaService : ICxcCargaService
             throw new InvalidOperationException("Este archivo parece ser de detracciones, no un registro SIRE. Cargelo en la pestana Detracciones.");
         }
 
+        if (idx.ContainsKey("bigravadodg") && !idx.ContainsKey("valorfacturadoexportacion"))
+        {
+            throw new InvalidOperationException("Este archivo es del registro de COMPRAS (RCE). Cargelo en la pestana Compras.");
+        }
+
         foreach (var obligatoria in new[] { "carsunat", "totalcp", "moneda", "fechadeemision" })
         {
             if (!idx.ContainsKey(obligatoria))

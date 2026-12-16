@@ -10,6 +10,9 @@ import type {
   PlanillaXmlResultadoDto,
 } from "../../models/planillaBoleta";
 import { getHttpErrorMessage } from "../../utils/httpError";
+import { getAuthUser } from "../../utils/authStorage";
+import { seguridadPermisosAccionesService } from "../seguridad/services/seguridadPermisosAccionesService";
+import BoletasPagoTab from "./BoletasPagoTab";
 
 type SelectedXmlFile = {
   id: string;
@@ -197,7 +200,7 @@ function downloadBlob(blob: Blob, fileName: string) {
   }, 0);
 }
 
-export default function ImportarPlanillaXmlPage() {
+function ImportarPlanillaXmlPanel() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filtroColumnaMenuRef = useRef<HTMLDivElement>(null);
   const [files, setFiles] = useState<SelectedXmlFile[]>([]);
@@ -900,3 +903,80 @@ const styles: Record<string, React.CSSProperties> = {
     width: "fit-content",
   },
 };
+
+const RUTA_PAGINA = "/recursoshumanos/planillas";
+const CLAVE_TAB_BOLETAS = "tab.boletas";
+
+/**
+ * Pestañas de /recursoshumanos/planillas. "Boletas de pago" está DESACTIVADA por defecto: solo se habilita a quien tenga
+ * el permiso tab.boletas (SegPermisoAccion, tipo tab, por empleado). El backend lo vuelve a validar en cada endpoint.
+ */
+export default function ImportarPlanillaXmlPage() {
+  const [tab, setTab] = useState<"xml" | "boletas">("xml");
+  const [puedeBoletas, setPuedeBoletas] = useState(false);
+
+  useEffect(() => {
+    const user = getAuthUser();
+    const ids = [...new Set([user?.codEmp, user?.idEmpleado]
+      .map((v) => Math.trunc(Number(v ?? 0)))
+      .filter((v) => Number.isFinite(v) && v > 0))];
+    if (ids.length === 0) return;
+    let cancelled = false;
+    Promise.all(
+      ids.map((idEmpleado) =>
+        seguridadPermisosAccionesService.listar({ rutaPagina: RUTA_PAGINA, idEmpleado, tipoElemento: "tab" })
+      )
+    )
+      .then((sets) => {
+        if (cancelled) return;
+        setPuedeBoletas(
+          sets.flat().some(
+            (p) =>
+              p.claveAccion?.trim().toLowerCase() === CLAVE_TAB_BOLETAS && p.esActivo && p.puedeVer && p.puedeEjecutar
+          )
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setPuedeBoletas(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const tabStyle = (activa: boolean, disabled = false): React.CSSProperties => ({
+    padding: "8px 16px",
+    border: "none",
+    borderBottom: activa ? "3px solid #17143A" : "3px solid transparent",
+    background: "transparent",
+    fontWeight: activa ? 700 : 500,
+    color: disabled ? "#9ca3af" : "#17143A",
+    cursor: disabled ? "not-allowed" : "pointer",
+  });
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 4, padding: "0 16px", borderBottom: "1px solid #e5e7eb" }}>
+        <button type="button" style={tabStyle(tab === "xml")} onClick={() => setTab("xml")}>
+          Carga masiva XML
+        </button>
+        <button
+          type="button"
+          style={tabStyle(tab === "boletas", !puedeBoletas)}
+          disabled={!puedeBoletas}
+          title={puedeBoletas ? "" : "Sin permiso: solicite acceso a la pestaña Boletas de pago."}
+          onClick={() => setTab("boletas")}
+        >
+          Boletas de pago
+        </button>
+      </div>
+      {tab === "boletas" && puedeBoletas ? (
+        <div style={{ padding: 16 }}>
+          <BoletasPagoTab />
+        </div>
+      ) : (
+        <ImportarPlanillaXmlPanel />
+      )}
+    </div>
+  );
+}

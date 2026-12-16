@@ -8,6 +8,14 @@ public class LogisticaMaterialDto
     public int? CodEstado { get; set; }
 }
 
+/// <summary>Alta (CodPap vacio) o edicion (CodPap con valor) de un material de consumo.</summary>
+public class LogisticaMaterialGuardarDto
+{
+    public string? CodPap { get; set; }
+    public string? NombreMaterial { get; set; }
+    public string? UnidadMedida { get; set; }
+}
+
 /// <summary>Saldos por bucket (cola) de un material. Cada bucket = unidades pendientes de la siguiente etapa.</summary>
 public class LogisticaStockDto
 {

@@ -9,6 +9,16 @@ public sealed class SunatSireArchivoDto
     public string Contenido { get; set; } = string.Empty;
 }
 
+public sealed class SunatSireComprasRequestDto
+{
+    /// <summary>Periodo tributario yyyyMM.</summary>
+    public string Periodo { get; set; } = string.Empty;
+    /// <summary>RUC de la empresa; vacío = la principal.</summary>
+    public string? Ruc { get; set; }
+    /// <summary>true = solo valida y analiza, sin grabar.</summary>
+    public bool SoloAnalizar { get; set; } = true;
+}
+
 public sealed class SunatSireProbarRequestDto
 {
     /// <summary>Periodo tributario yyyyMM, p. ej. 202612.</summary>

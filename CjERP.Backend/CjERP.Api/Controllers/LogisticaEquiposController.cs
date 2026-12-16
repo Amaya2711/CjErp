@@ -66,6 +66,18 @@ public class LogisticaEquiposController : ControllerBase
         return Ok(new { success = true, message = "ok", data });
     }
 
+    [HttpPost("materiales")]
+    public Task<IActionResult> GuardarMaterial([FromBody] LogisticaMaterialGuardarDto request, CancellationToken cancellationToken = default)
+        => Ejecutar(async () => await _service.GuardarMaterialAsync(request, ResolveUsuario(), cancellationToken), "guardar el material");
+
+    [HttpDelete("materiales/{codPap}")]
+    public Task<IActionResult> EliminarMaterial(string codPap, CancellationToken cancellationToken = default)
+        => Ejecutar(async () =>
+        {
+            await _service.EliminarMaterialAsync(codPap, ResolveUsuario(), cancellationToken);
+            return true;
+        }, "eliminar el material");
+
     [HttpGet("stock")]
     public async Task<IActionResult> Stock(
         [FromQuery] string? texto,

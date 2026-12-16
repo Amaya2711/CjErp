@@ -591,7 +591,17 @@ function formatEstadoOcGrid(value: unknown) {
   }
 
   const text = String(value ?? "").trim();
+  if (esTextoOcPorAprobar(text)) return ETIQUETA_OC_POR_APROBAR;
   return text || "SIN ESTADO";
+}
+
+const ETIQUETA_OC_POR_APROBAR = "OC x Aprobar";
+
+// OC aún no aprobada del todo: "En 1era aprobacion", "En 2da Aprob.", "en Pre Aprob." (el texto
+// "Aprobado" y "RECHAZADO" no cuentan).
+function esTextoOcPorAprobar(value: unknown): boolean {
+  const texto = String(value ?? "").trim();
+  return /\b(pre|1era|1ra|2da)\b.*aprob/i.test(texto);
 }
 
 function esEstadoOcRechazado(value: unknown): boolean {
@@ -2216,7 +2226,7 @@ export default function OcV2Page() {
     }
   }, []);
 
-  const visualizarGastoPorCorrelativo = useCallback(async (correlativo: number) => {
+  const visualizarGastoPorCorrelativo = useCallback(async (correlativo: number, estadoOcLabel?: string) => {
     if (!Number.isInteger(correlativo) || correlativo <= 0) return;
 
     setError("");
@@ -2238,6 +2248,7 @@ export default function OcV2Page() {
       setGastoEditorRequest({
         correlativo,
         mode: "ver",
+        estadoOcLabel,
         // El mapper de GastosPage usa CorrelativoPlanilla; el store puede
         // devolver el mismo valor con el alias Correlativo o Corre.
         planillaRow: {
@@ -3942,6 +3953,9 @@ export default function OcV2Page() {
           cellRender: (value, row) => {
             const codigo = String(value ?? "").trim().toUpperCase();
             const rechazada = filaOcGastosRechazada(row);
+            if (!rechazada && (esTextoOcPorAprobar(codigo) || ["1", "2"].includes(codigo))) {
+              return <span title={ETIQUETAS_ESTADO_OC[codigo] ?? codigo}>{ETIQUETA_OC_POR_APROBAR}</span>;
+            }
             return <span title={rechazada ? "Rechazada" : ETIQUETAS_ESTADO_OC[codigo] ?? codigo}>{rechazada ? "RECHAZADA" : codigo === "P" ? "S/O" : codigo}</span>;
           },
           cellStyle: (value, row) => {
@@ -3996,7 +4010,12 @@ export default function OcV2Page() {
         return {
           ...base,
           width: 150,
-          cellRender: (value) => {
+          cellRender: (value, row) => {
+            const estadoOcRaw = leerOcGastos(row, "EstadoOcSemaforo");
+            const estadoOcTexto = leerOcGastos(row, "EstadoOc");
+            const ocPorAprobar =
+              !filaOcGastosRechazada(row) &&
+              (["1", "2"].includes(estadoOcRaw.trim()) || esTextoOcPorAprobar(estadoOcRaw) || estadoOcTexto === ETIQUETA_OC_POR_APROBAR);
             const correlativos = String(value ?? "").split(",").map((item) => Number(item.trim())).filter((item) => Number.isInteger(item) && item > 0);
             if (!correlativos.length) return String(value ?? "");
             return (
@@ -4006,7 +4025,7 @@ export default function OcV2Page() {
                     key={correlativo}
                     href={`#gasto-${correlativo}`}
                     style={styles.correlativoLink}
-                    onClick={(event) => { event.preventDefault(); void visualizarGastoPorCorrelativo(correlativo); }}
+                    onClick={(event) => { event.preventDefault(); void visualizarGastoPorCorrelativo(correlativo, ocPorAprobar ? ETIQUETA_OC_POR_APROBAR : undefined); }}
                     aria-label={`Visualizar gasto ${correlativo}`}
                   >
                     {correlativo}

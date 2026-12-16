@@ -211,6 +211,10 @@ export default function SeguridadPermisosAccionesPage() {
       ];
     }
 
+    if (form.tipoElemento === "tab" && form.rutaPagina.endsWith("/recursoshumanos/planillas")) {
+      return [{ value: "tab.boletas", label: "Boletas de pago" }];
+    }
+
     const esPaginaVacaciones = form.rutaPagina.endsWith("/recursoshumanos/vacacionespage");
 
     if (form.tipoElemento === "tab" && esPaginaVacaciones) {

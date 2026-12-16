@@ -229,11 +229,18 @@ BEGIN
     BEGIN TRANSACTION;
 
     -- Series (equipos): la serie debe estar libre (2) o ser la ya asignada a la propia linea (88). Se valida bloqueando.
-    IF EXISTS (SELECT 1 FROM @m m WHERE m.EsEquipo = 1 AND NOT EXISTS
-               (SELECT 1 FROM dbo.DetLogistica l WITH (UPDLOCK, HOLDLOCK)
-                WHERE l.Serie = m.SerieNueva AND CAST(l.CodPap AS nvarchar(50)) = m.CodPap
-                  AND (l.IdEstado = 2 OR (l.IdEstado = 88 AND m.SerieAnt = m.SerieNueva))))
-      THROW 51410, 'Hay series que no pertenecen al material o no estan disponibles.', 1;
+    DECLARE @serieMal nvarchar(1500) = (
+      SELECT STRING_AGG(CAST(m.SerieNueva + N' (pedido ' + m.Nro + N', pos ' + m.Pos + N', mat ' + m.CodPap + N')' AS nvarchar(max)), N'; ')
+      FROM @m m
+      WHERE m.EsEquipo = 1 AND NOT EXISTS
+            (SELECT 1 FROM dbo.DetLogistica l WITH (UPDLOCK, HOLDLOCK)
+             WHERE l.Serie = m.SerieNueva AND CAST(l.CodPap AS nvarchar(50)) = m.CodPap
+               AND (l.IdEstado = 2 OR (l.IdEstado = 88 AND m.SerieAnt = m.SerieNueva))));
+    IF @serieMal IS NOT NULL
+    BEGIN
+      DECLARE @msg51410 nvarchar(2000) = LEFT(N'Series que no pertenecen al material o no estan disponibles: ' + @serieMal, 2000);
+      THROW 51410, @msg51410, 1;
+    END
 
     -- Libera la serie anterior (88 -> 2) cuando se cambia; bloquea la nueva (2 -> 88).
     UPDATE l SET l.IdEstado = 2

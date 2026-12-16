@@ -267,6 +267,7 @@ builder.Services.AddScoped<IMigracionImportService, MigracionImportService>();
 builder.Services.AddScoped<IMigracionImportProcesarNewService, MigracionImportProcesarNewService>();
 builder.Services.AddScoped<IVentasSunatService, VentasSunatService>();
 builder.Services.AddScoped<ICxcCargaService, CxcCargaService>();
+builder.Services.AddScoped<ICxpComprasService, CxpComprasService>();
 // API SIRE de SUNAT (ventas): credenciales solo por user-secrets / variables Sunat__* (nunca en appsettings).
 builder.Services.Configure<SunatSireSettings>(builder.Configuration.GetSection("Sunat"));
 builder.Services.AddHttpClient<ISunatSireClient, CjERP.Infrastructure.Services.Sunat.SunatSireClient>(client =>

@@ -165,6 +165,12 @@ public sealed class PlanillaBoletaService : IPlanillaBoletaService
         return response;
     }
 
+    public Task<IReadOnlyList<PlanillaBoletaPersonalDto>> ListarPersonalActivoConBoletaAsync(string periodo, CancellationToken cancellationToken = default)
+        => _planillaBoletaRepository.ListarPersonalActivoConBoletaAsync(periodo, cancellationToken);
+
+    public Task<IReadOnlyList<string>> ListarPeriodosAsync(CancellationToken cancellationToken = default)
+        => _planillaBoletaRepository.ListarPeriodosAsync(cancellationToken);
+
     public async Task<byte[]> GenerarPdfBoletaAsync(int idBoleta, CancellationToken cancellationToken = default)
     {
         var model = await _planillaBoletaRepository.ObtenerBoletaPdfAsync(idBoleta, cancellationToken);

@@ -1,0 +1,17 @@
+using CjERP.Application.DTOs;
+
+namespace CjERP.Application.Interfaces.Services;
+
+/// <summary>Compras (RCE) de la propuesta SIRE en dbo.CxpDocumentos, separadas de las ventas (dbo.CxcDocumentos).</summary>
+public interface ICxpComprasService
+{
+    /// <summary>Valida el formato y, si SoloAnalizar = false, graba solo los registros nuevos (clave RucComprador + CAR SUNAT).</summary>
+    Task<CxpCargaResponseDto> CargarAsync(CxcCargaSireRequestDto request, string? usuario, CancellationToken cancellationToken = default);
+
+    Task<CxpResumenDto> ObtenerResumenAsync(int anio, CancellationToken cancellationToken = default);
+
+    Task<List<CxpDocumentoDetalleDto>> ListarDetallePeriodoAsync(string periodo, CancellationToken cancellationToken = default);
+
+    /// <summary>Marca o desmarca como declarados ante SUNAT los documentos indicados (individual o masivo); audita cada cambio. Requiere el script Finanzas/26.</summary>
+    Task<CxpDeclaracionResultadoDto> MarcarDeclaracionAsync(CxpDeclaracionRequestDto request, string usuario, CancellationToken cancellationToken = default);
+}

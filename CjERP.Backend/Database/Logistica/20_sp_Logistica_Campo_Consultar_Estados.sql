@@ -22,10 +22,12 @@ CREATE OR ALTER PROCEDURE dbo.sp_Logistica_Campo_Consultar
   @IdEstado     int           = NULL,   -- NULL = 11 (pendientes de campo); 10 = observadas; -1 = todos los estados (Reporte)
   @Estados      nvarchar(100) = NULL,   -- lista de estados separada por comas (p. ej. '14' x cruzar, '21,7,22,23,24,25' x cerrar, '16,22,23,25' x foliar); tiene prioridad sobre @IdEstado
   @PorSolicitud bit           = 0,      -- 1 = como el sistema antiguo: trae TODAS las lineas (cualquier estado) de las solicitudes que tengan al menos una linea en @Estados
-  @SoloEquipos  bit           = 0       -- 1 = solo materiales cuyo CodPap empieza con 10 o 40 (x foliar)
+  @SoloEquipos  bit           = 0,      -- 1 = solo materiales cuyo CodPap empieza con 10 o 40 (x foliar)
+  @Serie        nvarchar(100) = NULL    -- coincidencia parcial sobre DetSolicitud.Serie (Reporte de Aprobar)
 AS
 BEGIN
   SET NOCOUNT ON;
+  SET @Serie = NULLIF(LTRIM(RTRIM(@Serie)), N'');
 
   SET @Solicitudes = NULLIF(LTRIM(RTRIM(@Solicitudes)), N'');
   SET @IdSite = NULLIF(LTRIM(RTRIM(@IdSite)), N'');
@@ -69,6 +71,7 @@ BEGIN
          OR (@Estados IS NULL AND (@IdEstado = -1 OR b.IdEstado = ISNULL(@IdEstado, 11))))
     AND (@SoloEquipos = 0 OR LEFT(CAST(b.CodPap AS nvarchar(50)), 2) IN (N'10', N'40'))
     AND (@Solicitudes IS NULL OR CAST(b.NroSolicitud AS nvarchar(50)) IN (SELECT Nro FROM @sol))
+    AND (@Serie IS NULL OR CAST(b.Serie AS nvarchar(100)) LIKE N'%' + @Serie + N'%')
     AND (@IdRespCampo IS NULL OR b.IdRespCampo = @IdRespCampo)
     AND (@IdCliente IS NULL OR b.IdCliente = @IdCliente)
     AND (@IdProyecto IS NULL OR b.IdProyecto = @IdProyecto)

@@ -24,7 +24,8 @@ public sealed record SunatSireJobResultado(string Periodos, int Registros, int N
 
 /// <summary>
 /// Descarga el RVIE (ventas) de SUNAT por la API SIRE y lo graba en dbo.CxcDocumentos con la misma carga que la pantalla
-/// manual (<see cref="ICxcCargaService"/>), que omite los comprobantes ya cargados (clave CAR SUNAT).
+/// manual (<see cref="ICxcCargaService"/>), que omite los comprobantes ya cargados (clave CAR SUNAT). También descarga el RCE
+/// (compras) y lo graba en dbo.CxpDocumentos (<see cref="ICxpComprasService"/>; único por empresa + CAR SUNAT).
 /// Sin periodo explícito procesa el mes actual y, durante los primeros días del mes, también el anterior (SUNAT lo sigue actualizando).
 /// </summary>
 public sealed class SunatSireJobService : ISunatSireJobService
@@ -34,6 +35,7 @@ public sealed class SunatSireJobService : ISunatSireJobService
 
     private readonly ISunatSireClient _sire;
     private readonly ICxcCargaService _cxcCarga;
+    private readonly ICxpComprasService _cxpCompras;
     private readonly ISunatSireJobRepository _repository;
     private readonly ILogger<SunatSireJobService> _logger;
     private readonly SunatSireSettings _settings;
@@ -41,6 +43,7 @@ public sealed class SunatSireJobService : ISunatSireJobService
     public SunatSireJobService(
         ISunatSireClient sire,
         ICxcCargaService cxcCarga,
+        ICxpComprasService cxpCompras,
         ISunatSireJobRepository repository,
         ILogger<SunatSireJobService> logger,
         IOptions<SunatSireSettings> settings)
@@ -48,6 +51,7 @@ public sealed class SunatSireJobService : ISunatSireJobService
         _settings = settings.Value;
         _sire = sire;
         _cxcCarga = cxcCarga;
+        _cxpCompras = cxpCompras;
         _repository = repository;
         _logger = logger;
     }
@@ -76,7 +80,7 @@ public sealed class SunatSireJobService : ISunatSireJobService
 
         if (empresas.Count == 0) empresas.Add(string.Empty);
         var multiple = configuradas.Count > 1 || !string.IsNullOrWhiteSpace(ruc);
-        var total = empresas.Count * periodos.Count;
+        var total = empresas.Count * periodos.Count * 2; // ventas + compras
         var stopwatch = Stopwatch.StartNew();
         var log = new SunatSireJobLogDto
         {
@@ -123,6 +127,33 @@ public sealed class SunatSireJobService : ISunatSireJobService
             {
                 _logger.LogWarning("Descarga SIRE {Etiqueta} fallo: {Mensaje}", etiqueta, ex.Message);
                 fallos.Add($"{etiqueta}: {ex.Message}");
+            }
+
+            // Compras (RCE): independiente de ventas; un fallo aquí no afecta lo ya grabado de ventas.
+            try
+            {
+                var archivoC = await _sire.DescargarPropuestaComprasAsync(per, rucEmp.Length > 0 ? rucEmp : null, cancellationToken);
+                var rc = await _cxpCompras.CargarAsync(new CxcCargaSireRequestDto
+                {
+                    NombreArchivo = multiple ? $"SIRE_RCE_{rucEmp}_{per}_{archivoC.NumTicket}.txt" : $"SIRE_RCE_{per}_{archivoC.NumTicket}.txt",
+                    Contenido = archivoC.Contenido,
+                    SoloAnalizar = false
+                }, usuario ?? "SISTEMA", cancellationToken);
+
+                log.CantidadRegistros += rc.TotalFilas;
+                log.CantidadNuevos += rc.Insertados;
+                log.CantidadExistentes += rc.YaExisten + rc.RepetidosEnArchivo;
+                log.CantidadInvalidos += rc.Invalidos;
+                resumen.Add($"{etiqueta} COMPRAS: {rc.TotalFilas} filas, {rc.Insertados} nuevas, {rc.YaExisten} ya cargadas, {rc.Invalidos} invalidas");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Descarga SIRE compras {Etiqueta} fallo: {Mensaje}", etiqueta, ex.Message);
+                fallos.Add($"{etiqueta} COMPRAS: {ex.Message}");
             }
         }
 
