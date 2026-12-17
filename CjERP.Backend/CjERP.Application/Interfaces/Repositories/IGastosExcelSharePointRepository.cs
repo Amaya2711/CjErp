@@ -10,6 +10,11 @@ public interface IGastosExcelSharePointRepository
         int estadoPlanilla,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Solo lectura (conector MCP): todos los clientes, filtrado solo por estado. No toca la configuración del job.</summary>
+    Task<IReadOnlyList<GastoExcelSharePointDto>> ObtenerGastosConsultaAsync(
+        int estadoPlanilla,
+        CancellationToken cancellationToken = default);
+
     Task<GastosExcelSharePointConfigDto?> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default);
     Task GuardarConfiguracionAsync(GastosExcelSharePointConfigDto configuracion, string usuario, CancellationToken cancellationToken = default);
     Task<long> IniciarLogAsync(GastosExcelSharePointLogDto log, CancellationToken cancellationToken = default);

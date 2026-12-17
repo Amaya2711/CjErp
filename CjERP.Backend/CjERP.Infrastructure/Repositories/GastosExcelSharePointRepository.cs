@@ -55,6 +55,28 @@ public sealed class GastosExcelSharePointRepository : IGastosExcelSharePointRepo
         return rows.AsList();
     }
 
+    /// <summary>
+    /// Misma consulta de <see cref="ObtenerGastosAsync"/> pero para consulta de solo lectura (conector MCP):
+    /// SIN filtro de cliente (todos los clientes), solo por estado. No toca la configuración del job.
+    /// </summary>
+    public async Task<IReadOnlyList<GastoExcelSharePointDto>> ObtenerGastosConsultaAsync(
+        int estadoPlanilla,
+        CancellationToken cancellationToken = default)
+    {
+        var sql = GastosSql.Replace(
+            "WHERE a.IdCliente = @IdCliente AND a.Estado = @Estado",
+            "WHERE a.Estado = @Estado");
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        var rows = await connection.QueryAsync<GastoExcelSharePointDto>(
+            _sqlCommandFactory.Create(
+                sql,
+                new { Estado = estadoPlanilla },
+                cancellationToken: cancellationToken,
+                commandTimeout: 120));
+        return rows.AsList();
+    }
+
     public async Task<GastosExcelSharePointConfigDto?> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = _sqlCommandFactory.CreateConnection();
