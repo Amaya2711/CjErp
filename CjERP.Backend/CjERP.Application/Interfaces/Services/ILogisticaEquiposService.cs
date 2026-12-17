@@ -199,6 +199,18 @@ public interface ILogisticaEquiposService
         int? idEmpleadoCj,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Materiales de las lineas marcadas (sistema nuevo) cuyo stock no alcanza en el libro. Vacio = nada que actualizar (script 43).</summary>
+    Task<IEnumerable<LogisticaDespachoStockFaltanteDto>> ConsultarStockFaltanteDespachoAsync(
+        LogisticaDespachoStockConsultaDto request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Actualiza el stock del libro con el stock real declarado (movimiento ACTUALIZAR_STOCK) para poder despachar o rechazar (script 43).</summary>
+    Task<LogisticaDespachoStockActualizarResultDto> ActualizarStockDespachoAsync(
+        LogisticaDespachoStockActualizarDto request,
+        string usuario,
+        int? idEmpleadoCj,
+        CancellationToken cancellationToken = default);
+
     // ---- x Enviar ---- (script Database/Logistica/34)
 
     /// <summary>Lineas pendientes de enviar (estado 5).</summary>

@@ -52,6 +52,17 @@ export type DespachoConsulta = {
 
 export type DespachoSerie = { serie: string; pedidoSap?: string | null; idSite?: string | null };
 export type DespachoValidador = { idEmpleado: number; nombreEmpleado: string };
+
+/** Material cuyas líneas no se cubren con el libro de stock (script Database/Logistica/43). */
+export type DespachoStockFaltante = {
+  codPap: string;
+  nombreMaterial?: string | null;
+  requerido: number;
+  despachado: number;
+  aprobado: number;
+  disponible: number;
+  faltante: number;
+};
 export type DespachoAgencia = { idAgencia: number; nombre: string; ruc?: string | null };
 
 export type DespachoImagenResultado = { fileName: string; fileUrl: string; storagePath: string };

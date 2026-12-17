@@ -327,7 +327,7 @@ BEGIN
     -- Stock: lo despachado Despachado -> Enviado; la diferencia Despachado -> Disponible. Falla si no alcanza (51001).
     DECLARE @i int = 1, @max int = (SELECT MAX(Id) FROM @m);
     DECLARE @cod nvarchar(50), @conf decimal(18,4), @dif decimal(18,4), @nro nvarchar(50), @pos nvarchar(20),
-            @corr nvarchar(50), @serie nvarchar(100), @obs nvarchar(500), @clave nvarchar(100), @esNuevo bit;
+            @corr nvarchar(50), @serie nvarchar(100), @obs nvarchar(500), @clave nvarchar(100), @esNuevo bit, @cuadre decimal(18,4), @falta decimal(18,4), @tomar decimal(18,4);
     WHILE @i <= @max
     BEGIN
       SELECT @cod = CodPap, @conf = Conf, @dif = Dif, @nro = Nro, @pos = Pos, @corr = Corr,
@@ -351,6 +351,38 @@ BEGIN
          WHERE CAST(CodPap AS nvarchar(50)) = @cod;
         SET @i += 1;
         CONTINUE;
+      END;
+
+      -- Cuadre (convivencia con el sistema antiguo): si el VB aprobo la solicitud, la linea esta en 3/4 pero el libro conserva el stock en
+      -- Aprobado (el VB solo mueve MaterialStock). Se completa aqui el paso Aprobado -> Despachado que habria hecho la aprobacion web.
+      -- Movimiento ACTUALIZAR_STOCK: el faltante en Despachado se trae de Aprobado y, si no alcanza, de Disponible. Nunca se crea stock sin origen:
+      -- si entre ambos no cubren la linea, sigue el error "Stock insuficiente" (faltante real).
+      SET @cuadre = @conf + @dif;
+      SET @falta = @cuadre - (SELECT ISNULL(SUM(Cantidad), 0) FROM dbo.StockSaldo WHERE CodPap = @cod AND Bucket = 'Despachado');
+      IF @falta > 0
+      BEGIN
+        SET @tomar = CASE WHEN (SELECT ISNULL(SUM(Cantidad), 0) FROM dbo.StockSaldo WHERE CodPap = @cod AND Bucket = 'Aprobado') < @falta
+                          THEN (SELECT ISNULL(SUM(Cantidad), 0) FROM dbo.StockSaldo WHERE CodPap = @cod AND Bucket = 'Aprobado') ELSE @falta END;
+        IF @tomar > 0
+        BEGIN
+          SET @clave = CONCAT(N'ACTUALIZAR_STOCK:', @nro, N'|', @pos, N'|Aprobado');
+          EXEC dbo.sp_Stock_Mover
+            @CodPap = @cod, @BucketOrigen = 'Aprobado', @BucketDestino = 'Despachado', @Cantidad = @tomar,
+            @Operacion = 'ACTUALIZAR_STOCK', @NroSolicitud = @nro, @Posicion = @pos, @CorrelativoDet = @corr,
+            @IdEstadoDoc = 4, @Usuario = @Usuario, @IdEmpleadoCj = @IdEmpleadoCj,
+            @Observacion = N'Actualizar stock: aprobada en sistema antiguo', @ClaveIdempotencia = @clave;
+          SET @falta -= @tomar;
+        END;
+        IF @falta > 0
+          AND (SELECT ISNULL(SUM(Cantidad), 0) FROM dbo.StockSaldo WHERE CodPap = @cod AND Bucket = 'Disponible') >= @falta
+        BEGIN
+          SET @clave = CONCAT(N'ACTUALIZAR_STOCK:', @nro, N'|', @pos, N'|Disponible');
+          EXEC dbo.sp_Stock_Mover
+            @CodPap = @cod, @BucketOrigen = 'Disponible', @BucketDestino = 'Despachado', @Cantidad = @falta,
+            @Operacion = 'ACTUALIZAR_STOCK', @NroSolicitud = @nro, @Posicion = @pos, @CorrelativoDet = @corr,
+            @IdEstadoDoc = 4, @Usuario = @Usuario, @IdEmpleadoCj = @IdEmpleadoCj,
+            @Observacion = N'Actualizar stock: reservado desde Disponible', @ClaveIdempotencia = @clave;
+        END;
       END;
 
       SET @clave = CONCAT(N'DESPACHAR:', @nro, N'|', @pos);
@@ -498,7 +530,7 @@ BEGIN
     FROM @m m;
 
     DECLARE @i int = 1, @max int = (SELECT MAX(Id) FROM @m);
-    DECLARE @cod nvarchar(50), @cant decimal(18,4), @nro nvarchar(50), @pos nvarchar(20), @corr nvarchar(50), @serie nvarchar(100), @clave nvarchar(100), @esNuevo bit;
+    DECLARE @cod nvarchar(50), @cant decimal(18,4), @nro nvarchar(50), @pos nvarchar(20), @corr nvarchar(50), @serie nvarchar(100), @clave nvarchar(100), @esNuevo bit, @falta decimal(18,4), @tomar decimal(18,4);
     WHILE @i <= @max
     BEGIN
       SELECT @cod = CodPap, @cant = Cant, @nro = Nro, @pos = Pos, @corr = Corr, @serie = Serie, @esNuevo = EsNuevo FROM @m WHERE Id = @i;
@@ -516,6 +548,34 @@ BEGIN
          WHERE CAST(CodPap AS nvarchar(50)) = @cod;
         SET @i += 1;
         CONTINUE;
+      END;
+
+      -- Cuadre: ver sp_Logistica_Despacho_Grabar (solicitud aprobada en el sistema antiguo: el libro aun la tiene en Aprobado).
+      SET @falta = @cant - (SELECT ISNULL(SUM(Cantidad), 0) FROM dbo.StockSaldo WHERE CodPap = @cod AND Bucket = 'Despachado');
+      IF @falta > 0
+      BEGIN
+        SET @tomar = CASE WHEN (SELECT ISNULL(SUM(Cantidad), 0) FROM dbo.StockSaldo WHERE CodPap = @cod AND Bucket = 'Aprobado') < @falta
+                          THEN (SELECT ISNULL(SUM(Cantidad), 0) FROM dbo.StockSaldo WHERE CodPap = @cod AND Bucket = 'Aprobado') ELSE @falta END;
+        IF @tomar > 0
+        BEGIN
+          SET @clave = CONCAT(N'ACTUALIZAR_STOCK:', @nro, N'|', @pos, N'|Aprobado');
+          EXEC dbo.sp_Stock_Mover
+            @CodPap = @cod, @BucketOrigen = 'Aprobado', @BucketDestino = 'Despachado', @Cantidad = @tomar,
+            @Operacion = 'ACTUALIZAR_STOCK', @NroSolicitud = @nro, @Posicion = @pos, @CorrelativoDet = @corr,
+            @IdEstadoDoc = 4, @Usuario = @Usuario, @IdEmpleadoCj = @IdEmpleadoCj,
+            @Observacion = N'Actualizar stock: aprobada en sistema antiguo', @ClaveIdempotencia = @clave;
+          SET @falta -= @tomar;
+        END;
+        IF @falta > 0
+          AND (SELECT ISNULL(SUM(Cantidad), 0) FROM dbo.StockSaldo WHERE CodPap = @cod AND Bucket = 'Disponible') >= @falta
+        BEGIN
+          SET @clave = CONCAT(N'ACTUALIZAR_STOCK:', @nro, N'|', @pos, N'|Disponible');
+          EXEC dbo.sp_Stock_Mover
+            @CodPap = @cod, @BucketOrigen = 'Disponible', @BucketDestino = 'Despachado', @Cantidad = @falta,
+            @Operacion = 'ACTUALIZAR_STOCK', @NroSolicitud = @nro, @Posicion = @pos, @CorrelativoDet = @corr,
+            @IdEstadoDoc = 4, @Usuario = @Usuario, @IdEmpleadoCj = @IdEmpleadoCj,
+            @Observacion = N'Actualizar stock: reservado desde Disponible', @ClaveIdempotencia = @clave;
+        END;
       END;
 
       SET @clave = CONCAT(N'RECHAZAR_DESP:', @nro, N'|', @pos);

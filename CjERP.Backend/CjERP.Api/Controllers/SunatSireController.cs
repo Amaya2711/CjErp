@@ -215,12 +215,12 @@ public sealed class SunatSireController : ControllerBase
 
     /// <summary>Resumen de compras del año por mes y por proveedor, separado por moneda (equivalente en soles con el TC del registro, en columna aparte).</summary>
     [HttpGet("compras/resumen")]
-    public async Task<IActionResult> ResumenCompras([FromQuery] int? anio, CancellationToken cancellationToken)
+    public async Task<IActionResult> ResumenCompras([FromQuery] int? anio, [FromQuery] string? declaracion, CancellationToken cancellationToken)
     {
         if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
         try
         {
-            var data = await _cxpCompras.ObtenerResumenAsync(anio ?? DateTime.Now.Year, cancellationToken);
+            var data = await _cxpCompras.ObtenerResumenAsync(anio ?? DateTime.Now.Year, declaracion, cancellationToken);
             return Ok(new { success = true, data });
         }
         catch (ArgumentException ex)
@@ -249,11 +249,27 @@ public sealed class SunatSireController : ControllerBase
         }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 207)
         {
-            return StatusCode(500, new { success = false, message = "Falta ejecutar el script Database/Finanzas/26 (columnas de declaracion de CxpDocumentos)." });
+            return StatusCode(500, new { success = false, message = "Falta ejecutar el scripts Database/Finanzas/26 y 27 (columnas de declaracion de CxpDocumentos)." });
         }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
         {
             return StatusCode(500, new { success = false, message = "Falta la tabla dbo.CxpDocumentos (script Database/Finanzas/25)." });
+        }
+    }
+
+    /// <summary>Todos los documentos de compra pendientes de declarar, sea cual sea el periodo.</summary>
+    [HttpGet("compras/documentos-pendientes")]
+    public async Task<IActionResult> DocumentosPendientesDeclaracion(CancellationToken cancellationToken)
+    {
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        try
+        {
+            var data = await _cxpCompras.ListarPendientesDeclaracionAsync(cancellationToken);
+            return Ok(new { success = true, data });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 207 or 208)
+        {
+            return StatusCode(500, new { success = false, message = "Faltan los scripts Database/Finanzas/25, 26 y 27 (tabla y columnas de CxpDocumentos)." });
         }
     }
 
@@ -273,7 +289,29 @@ public sealed class SunatSireController : ControllerBase
         }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 207 or 208 or 547)
         {
-            return StatusCode(500, new { success = false, message = "Falta ejecutar el script Database/Finanzas/26 (columnas de declaracion de CxpDocumentos)." });
+            return StatusCode(500, new { success = false, message = "Falta ejecutar el scripts Database/Finanzas/26 y 27 (columnas de declaracion de CxpDocumentos)." });
+        }
+    }
+
+    /// <summary>Importa la lista de documentos pendientes de declarar: quedan pendientes (con observacion) y el resto hasta PeriodoHasta pasa a declarado con el mes de su documento.</summary>
+    [HttpPost("compras/declaracion-importar")]
+    public async Task<IActionResult> ImportarPendientesDeclaracion([FromBody] CxpImportarPendientesRequestDto request, CancellationToken cancellationToken)
+    {
+        // Solo rol 4 (ADMIN) o 5 (SISTEMAS): la importacion cambia masivamente el estado de declaracion.
+        if (!int.TryParse(User.FindFirst("IdRol")?.Value, out var idRol) || idRol is not (4 or 5)) return Forbid();
+        if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
+        try
+        {
+            var data = await _cxpCompras.ImportarPendientesDeclaracionAsync(request, UsuarioActual(), cancellationToken);
+            return Ok(new { success = true, message = data.Mensaje, data });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { success = false, message = ex.Message });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 207 or 208 or 547)
+        {
+            return StatusCode(500, new { success = false, message = "Faltan los scripts Database/Finanzas/26 y 27 (columnas de declaracion de CxpDocumentos)." });
         }
     }
 

@@ -6,6 +6,7 @@ import type {
   DespachoImagenResultado,
   DespachoLinea,
   DespachoSerie,
+  DespachoStockFaltante,
   DespachoValidador,
   DespacharItem,
   RegistrarEnvio,
@@ -42,6 +43,16 @@ export const despacharLineas = (items: DespacharItem[], idValidador: number) =>
 
 export const rechazarDespacho = (items: { nroSolicitud: string; posicion: string }[], observacion: string) =>
   httpClient.post<{ procesadas: number }>(`${BASE}/despachar/rechazar`, { items, observacion });
+
+type LineaClave = { nroSolicitud: string; posicion: string };
+
+/** Materiales de las líneas marcadas que no alcanzan en el libro de stock (vacío = no hay nada que actualizar). */
+export const stockFaltanteDespacho = (items: LineaClave[]) =>
+  httpClient.post<DespachoStockFaltante[]>(`${BASE}/despachar/stock-faltante`, { items });
+
+/** Actualiza el stock con el stock real declarado (movimiento ACTUALIZAR_STOCK); después se repite el despacho o el rechazo. */
+export const actualizarStockDespacho = (items: LineaClave[], reales: { codPap: string; stockReal: number }[], motivo: string) =>
+  httpClient.post<{ procesados: number }>(`${BASE}/despachar/actualizar-stock`, { items, reales, motivo });
 
 export const listarAgenciasDespacho = () => httpClient.get<DespachoAgencia[]>(`${BASE}/agencias`);
 export const crearAgenciaDespacho = (nombre: string, ruc?: string) =>

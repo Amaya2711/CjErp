@@ -57,6 +57,7 @@ export default function SunatAnalisisGerencial() {
   const [datos, setDatos] = useState<Datos>({ v: null, c: null, vPrev: null, cPrev: null });
   const [monedaSel, setMonedaSel] = useState("");
   const [empresa, setEmpresa] = useState("");
+  const [declaracion, setDeclaracion] = useState<"todas" | "declaradas" | "pendientes">("todas"); // compras: ambas por defecto
   const [igvModo, setIgvModo] = useState<IgvModo>("sin");
   const [mesesSel, setMesesSel] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -64,14 +65,14 @@ export default function SunatAnalisisGerencial() {
   type Vista = "resumen" | "empresas" | "mensual" | "concentracion" | "igv";
   const [vista, setVista] = useState<Vista>("resumen");
 
-  const cargar = useCallback(async (year: number) => {
+  const cargar = useCallback(async (year: number, decl: "todas" | "declaradas" | "pendientes") => {
     setLoading(true);
     setError("");
     const [v, c, vp, cp] = await Promise.allSettled([
       sunatSireService.obtenerResumenVentas(year),
-      sunatSireService.obtenerResumenCompras(year),
+      sunatSireService.obtenerResumenCompras(year, decl),
       sunatSireService.obtenerResumenVentas(year - 1),
-      sunatSireService.obtenerResumenCompras(year - 1),
+      sunatSireService.obtenerResumenCompras(year - 1, decl),
     ]);
     const ok = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : null);
     const nuevo: Datos = { v: ok(v), c: ok(c), vPrev: ok(vp), cPrev: ok(cp) };
@@ -85,8 +86,8 @@ export default function SunatAnalisisGerencial() {
   }, []);
 
   useEffect(() => {
-    void cargar(anio);
-  }, [anio, cargar]);
+    void cargar(anio, declaracion);
+  }, [anio, declaracion, cargar]);
 
   const base: "con" | "sin" = igvModo === "con" ? "con" : "sin"; // base de gráficos, margen y rankings
   const valor = (a: { total: number; igv: number }) => (base === "con" ? a.total : a.total - a.igv);
@@ -328,6 +329,14 @@ export default function SunatAnalisisGerencial() {
             </select>
           </label>
           <label style={styles.label}>
+            Compras
+            <select value={declaracion} onChange={(e) => setDeclaracion(e.target.value as "todas" | "declaradas" | "pendientes")}>
+              <option value="todas">Declaradas y no declaradas</option>
+              <option value="declaradas">Solo declaradas</option>
+              <option value="pendientes">Solo no declaradas</option>
+            </select>
+          </label>
+          <label style={styles.label}>
             Valores
             <select value={igvModo} onChange={(e) => setIgvModo(e.target.value as IgvModo)}>
               <option value="ambos">Con y sin IGV</option>
@@ -355,7 +364,7 @@ export default function SunatAnalisisGerencial() {
               </div>
             </details>
           </label>
-          <button type="button" onClick={() => void cargar(anio)} disabled={loading} style={styles.button}>
+          <button type="button" onClick={() => void cargar(anio, declaracion)} disabled={loading} style={styles.button}>
             {loading ? "Cargando…" : "Buscar"}
           </button>
         </div>

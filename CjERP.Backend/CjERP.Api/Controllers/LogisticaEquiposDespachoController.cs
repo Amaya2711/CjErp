@@ -84,6 +84,16 @@ public sealed class LogisticaEquiposDespachoController : ControllerBase
     public Task<IActionResult> Rechazar([FromBody] LogisticaDespachoRechazarDto request, CancellationToken ct)
         => Ejecutar(async () => await _service.RechazarDespachoAsync(request, ResolveUsuario(), ResolveIdEmpleadoCj(), ct), "rechazar el despacho");
 
+    /// <summary>Materiales de las lineas marcadas que no alcanzan en el libro de stock (para el popup "Actualizar stock").</summary>
+    [HttpPost("despachar/stock-faltante")]
+    public Task<IActionResult> StockFaltante([FromBody] LogisticaDespachoStockConsultaDto request, CancellationToken ct)
+        => Ejecutar(async () => await _service.ConsultarStockFaltanteDespachoAsync(request, ct), "consultar el stock faltante");
+
+    /// <summary>Actualiza el stock con el stock real declarado (movimiento ACTUALIZAR_STOCK) para poder despachar o rechazar.</summary>
+    [HttpPost("despachar/actualizar-stock")]
+    public Task<IActionResult> ActualizarStock([FromBody] LogisticaDespachoStockActualizarDto request, CancellationToken ct)
+        => Ejecutar(async () => await _service.ActualizarStockDespachoAsync(request, ResolveUsuario(), ResolveIdEmpleadoCj(), ct), "actualizar el stock");
+
     // ---- x Enviar ----
 
     /// <summary>Lineas pendientes de enviar (estado 5).</summary>

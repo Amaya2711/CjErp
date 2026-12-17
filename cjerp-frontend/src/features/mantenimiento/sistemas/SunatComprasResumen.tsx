@@ -300,6 +300,7 @@ export default function SunatComprasResumen() {
       montoCol("totalSoles", "Total en soles (TC del registro)", 190),
       { dataField: "declaradaTxt", caption: "Declarada", width: 90, alignment: "center" },
       { dataField: "periodoDeclTxt", caption: "Periodo declaración", width: 130, alignment: "center" },
+      { dataField: "observacionDeclaracion", caption: "Observación declaración", width: 170 },
       { dataField: "estadoComprobante", caption: "Est.", width: 60 },
       { dataField: "carSunat", caption: "CAR SUNAT", width: 230 },
     ],

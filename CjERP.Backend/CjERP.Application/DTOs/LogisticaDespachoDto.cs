@@ -105,3 +105,40 @@ public class LogisticaDespachoRechazarResultDto
 {
     public int Procesadas { get; set; }
 }
+
+/// <summary>Lineas marcadas para calcular el stock faltante en Despachado (script Database/Logistica/43).</summary>
+public class LogisticaDespachoStockConsultaDto
+{
+    public List<LogisticaDespachoRechazoItemDto> Items { get; set; } = new();
+}
+
+/// <summary>Material cuyas lineas no se pueden cubrir con el libro de stock (Despachado + Aprobado + Disponible).</summary>
+public class LogisticaDespachoStockFaltanteDto
+{
+    public string CodPap { get; set; } = string.Empty;
+    public string? NombreMaterial { get; set; }
+    public decimal Requerido { get; set; }
+    public decimal Despachado { get; set; }
+    public decimal Aprobado { get; set; }
+    public decimal Disponible { get; set; }
+    public decimal Faltante { get; set; }
+}
+
+public class LogisticaDespachoStockRealDto
+{
+    public string CodPap { get; set; } = string.Empty;
+    public decimal StockReal { get; set; }
+}
+
+public class LogisticaDespachoStockActualizarDto
+{
+    public List<LogisticaDespachoRechazoItemDto> Items { get; set; } = new();
+    public List<LogisticaDespachoStockRealDto> Reales { get; set; } = new();
+    /// <summary>Motivo de la actualizacion (obligatorio; queda en el movimiento ACTUALIZAR_STOCK).</summary>
+    public string? Motivo { get; set; }
+}
+
+public class LogisticaDespachoStockActualizarResultDto
+{
+    public int Procesados { get; set; }
+}

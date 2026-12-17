@@ -1931,6 +1931,8 @@ export default function OcV2Page() {
     if (!canUseApprovalTab(nivel)) return;
     setNivelAprobacion(nivel);
     setFiltroValidadorAprobacion([]);
+    setMessage("");
+    setError("");
     // Al cambiar de nivel no conservar la OC ni la informaci�n del panel
     // derecho, ya que pertenece exclusivamente a la pesta�a anterior.
     setSelectedOcId(null);
@@ -4478,7 +4480,16 @@ export default function OcV2Page() {
             stateStoringKey={`oc-v2-bandeja-${nivelAprobacion}`}
             selection="multiple"
             selectedKeys={selectedOcIds.map(String)}
-            onSelectionChanged={(keys) => setSelectedOcIds(keys.map(Number))}
+            onSelectionChanged={(keys) => {
+              const nuevas = keys.map(Number);
+              const igual = nuevas.length === selectedOcIds.length && nuevas.every((id) => selectedOcIds.includes(id));
+              // Un cambio real de selección descarta el resultado de la aprobación/rechazo anterior.
+              if (!igual) {
+                setMessage("");
+                setError("");
+              }
+              setSelectedOcIds(nuevas);
+            }}
             onVisibleRowsChange={handleBandejaVisibleRows}
             focusedRowKey={selectedOcId ? String(selectedOcId) : null}
             onRowClick={(item) => {

@@ -269,7 +269,7 @@ WHERE NOT EXISTS (SELECT 1 FROM dbo.CxpDocumentos WHERE RucComprador = @RucCompr
         return response;
     }
 
-    public async Task<CxpResumenDto> ObtenerResumenAsync(int anio, CancellationToken cancellationToken = default)
+    public async Task<CxpResumenDto> ObtenerResumenAsync(int anio, string? declaracion, CancellationToken cancellationToken = default)
     {
         if (anio < 2000 || anio > 2100)
         {
@@ -277,6 +277,13 @@ WHERE NOT EXISTS (SELECT 1 FROM dbo.CxpDocumentos WHERE RucComprador = @RucCompr
         }
 
         var prefijo = anio.ToString(CultureInfo.InvariantCulture) + "%";
+        // Filtro de declaracion ante SUNAT: todas (por defecto, no usa la columna) | declaradas | pendientes.
+        var filtroDecl = (declaracion ?? "").Trim().ToLowerInvariant() switch
+        {
+            "declaradas" => " AND d.Declarada = 1",
+            "pendientes" => " AND d.Declarada = 0",
+            _ => string.Empty,
+        };
 
         // Moneda real sin convertir. TotalSoles = TC del registro, en columna aparte; null si algun registro no trae tipo de cambio.
         var sqlMeses = $@"
@@ -284,7 +291,7 @@ SELECT d.Periodo, ISNULL(d.Moneda, '') AS Moneda, {EmpresaExpr} AS Empresa, COUN
        {SumBase} AS BaseGravada, SUM(d.ValorAdqNg) AS NoGravado, {SumIgv} AS Igv, SUM(d.TotalCp) AS Total,
        {SumSoles} AS TotalSoles
 FROM dbo.CxpDocumentos d {EmpresaJoin}
-WHERE d.IdActivo = 1 AND d.Periodo LIKE @Prefijo
+WHERE d.IdActivo = 1 AND d.Periodo LIKE @Prefijo{filtroDecl}
 GROUP BY d.Periodo, ISNULL(d.Moneda, ''), {EmpresaExpr}
 ORDER BY d.Periodo, ISNULL(d.Moneda, '');";
 
@@ -294,7 +301,7 @@ SELECT d.Periodo, ISNULL(d.NroDocProveedor, '') AS NroDocProveedor, MAX(d.RazonS
        {SumBase} AS BaseGravada, SUM(d.ValorAdqNg) AS NoGravado, {SumIgv} AS Igv, SUM(d.TotalCp) AS Total,
        {SumSoles} AS TotalSoles
 FROM dbo.CxpDocumentos d {EmpresaJoin}
-WHERE d.IdActivo = 1 AND d.Periodo LIKE @Prefijo
+WHERE d.IdActivo = 1 AND d.Periodo LIKE @Prefijo{filtroDecl}
 GROUP BY d.Periodo, ISNULL(d.NroDocProveedor, ''), ISNULL(d.Moneda, ''), {EmpresaExpr}
 ORDER BY d.Periodo, SUM(d.TotalCp) DESC;";
 
@@ -304,7 +311,7 @@ ORDER BY d.Periodo, SUM(d.TotalCp) DESC;";
         var meses = (await connection.QueryAsync<CxpResumenMesDto>(_sqlCommandFactory.Create(sqlMeses, p, CommandType.Text, cancellationToken))).ToList();
         var provs = (await connection.QueryAsync<CxpResumenProveedorDto>(_sqlCommandFactory.Create(sqlProveedores, p, CommandType.Text, cancellationToken))).ToList();
         var ultima = await connection.ExecuteScalarAsync<DateTime?>(_sqlCommandFactory.Create(
-            "SELECT MAX(FechaCarga) FROM dbo.CxpDocumentos WHERE IdActivo = 1 AND Periodo LIKE @Prefijo;", p, CommandType.Text, cancellationToken));
+            "SELECT MAX(FechaCarga) FROM dbo.CxpDocumentos d WHERE d.IdActivo = 1 AND d.Periodo LIKE @Prefijo" + filtroDecl + ";", p, CommandType.Text, cancellationToken));
 
         foreach (var m in meses.Cast<CxpResumenMontosDto>().Concat(provs))
         {
@@ -314,7 +321,34 @@ ORDER BY d.Periodo, SUM(d.TotalCp) DESC;";
         return new CxpResumenDto { Anio = anio, UltimaCarga = ultima, Meses = meses, Proveedores = provs };
     }
 
-    public async Task<List<CxpDocumentoDetalleDto>> ListarDetallePeriodoAsync(string periodo, CancellationToken cancellationToken = default)
+    private const string SelectDetalle = @"
+SELECT d.CarSunat, d.Periodo, {EMPRESA} AS Empresa, d.RucComprador, d.FechaEmision, d.FechaVencimiento, d.TipoCp, d.SerieCp, d.NroCp,
+       d.NroDocProveedor, d.RazonSocialProveedor,
+       (d.BiGravadaDg + d.BiGravadaDgng + d.BiGravadaDng) AS BaseGravada, d.ValorAdqNg AS NoGravado,
+       (d.IgvDg + d.IgvDgng + d.IgvDng) AS Igv, d.TotalCp AS Total, d.Moneda, d.TipoCambio,
+       CASE WHEN d.Moneda = 'PEN' THEN d.TotalCp WHEN d.TipoCambio > 0 THEN d.TotalCp * d.TipoCambio END AS TotalSoles,
+       d.EstadoComprobante, d.ArchivoOrigen, d.FechaCarga,
+       d.Declarada, d.PeriodoDeclaracion, d.FechaDeclaracion, d.UsuarioDeclaracion, d.ObservacionDeclaracion
+FROM dbo.CxpDocumentos d {JOIN}
+WHERE d.IdActivo = 1 AND {FILTRO}
+ORDER BY d.Periodo, d.FechaEmision, d.SerieCp, d.NroCp;";
+
+    private async Task<List<CxpDocumentoDetalleDto>> ConsultarDetalleAsync(string filtro, object? parametros, CancellationToken cancellationToken)
+    {
+        var sql = SelectDetalle.Replace("{EMPRESA}", EmpresaExpr).Replace("{JOIN}", EmpresaJoin).Replace("{FILTRO}", filtro);
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        var rows = (await connection.QueryAsync<CxpDocumentoDetalleDto>(
+            _sqlCommandFactory.Create(sql, parametros, CommandType.Text, cancellationToken))).ToList();
+        foreach (var r in rows)
+        {
+            r.Otros = r.Total - r.BaseGravada - r.NoGravado - r.Igv;
+        }
+
+        return rows;
+    }
+
+    public Task<List<CxpDocumentoDetalleDto>> ListarDetallePeriodoAsync(string periodo, CancellationToken cancellationToken = default)
     {
         var per = (periodo ?? string.Empty).Trim();
         if (per.Length != 6 || !per.All(char.IsDigit))
@@ -322,28 +356,170 @@ ORDER BY d.Periodo, SUM(d.TotalCp) DESC;";
             throw new ArgumentException("El periodo debe tener el formato yyyyMM (p. ej. 202610).");
         }
 
-        var sql = $@"
-SELECT d.CarSunat, d.Periodo, {EmpresaExpr} AS Empresa, d.RucComprador, d.FechaEmision, d.FechaVencimiento, d.TipoCp, d.SerieCp, d.NroCp,
-       d.NroDocProveedor, d.RazonSocialProveedor,
-       (d.BiGravadaDg + d.BiGravadaDgng + d.BiGravadaDng) AS BaseGravada, d.ValorAdqNg AS NoGravado,
-       (d.IgvDg + d.IgvDgng + d.IgvDng) AS Igv, d.TotalCp AS Total, d.Moneda, d.TipoCambio,
-       CASE WHEN d.Moneda = 'PEN' THEN d.TotalCp WHEN d.TipoCambio > 0 THEN d.TotalCp * d.TipoCambio END AS TotalSoles,
-       d.EstadoComprobante, d.ArchivoOrigen, d.FechaCarga,
-       d.Declarada, d.PeriodoDeclaracion, d.FechaDeclaracion, d.UsuarioDeclaracion
-FROM dbo.CxpDocumentos d {EmpresaJoin}
-WHERE d.IdActivo = 1 AND d.Periodo = @Periodo
-ORDER BY d.FechaEmision, d.SerieCp, d.NroCp;";
+        return ConsultarDetalleAsync("d.Periodo = @Periodo", new { Periodo = per }, cancellationToken);
+    }
+
+    /// <summary>Todos los documentos pendientes de declarar (Declarada = 0), de cualquier periodo.</summary>
+    public Task<List<CxpDocumentoDetalleDto>> ListarPendientesDeclaracionAsync(CancellationToken cancellationToken = default)
+        => ConsultarDetalleAsync("d.Declarada = 0", null, cancellationToken);
+
+    private static string NormNro(string? s)
+    {
+        var t = (s ?? string.Empty).Trim().TrimStart('0');
+        return t.ToUpperInvariant();
+    }
+
+    private sealed class DocImp
+    {
+        public int IdDocumento { get; set; }
+        public string RucComprador { get; set; } = string.Empty;
+        public string CarSunat { get; set; } = string.Empty;
+        public string? TipoCp { get; set; }
+        public string? SerieCp { get; set; }
+        public string? NroCp { get; set; }
+        public string? NroDocProveedor { get; set; }
+        public string? Periodo { get; set; }
+        public bool Declarada { get; set; }
+        public string? ObservacionDeclaracion { get; set; }
+    }
+
+    public async Task<CxpImportarPendientesResultadoDto> ImportarPendientesDeclaracionAsync(CxpImportarPendientesRequestDto request, string usuario, CancellationToken cancellationToken = default)
+    {
+        var filas = (request.Filas ?? new()).Where(f => !string.IsNullOrWhiteSpace(f.RucComprador)).ToList();
+        if (filas.Count == 0) throw new ArgumentException("La lista no tiene filas con RUC de la empresa compradora.");
+        if (filas.Count > 5000) throw new ArgumentException("Maximo 5000 filas por importacion.");
+
+        var rucs = filas.Select(f => f.RucComprador!.Trim()).Distinct().ToList();
+        var res = new CxpImportarPendientesResultadoDto { Recibidas = filas.Count, RucEmpresas = rucs };
 
         await using var connection = _sqlCommandFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
-        var rows = (await connection.QueryAsync<CxpDocumentoDetalleDto>(
-            _sqlCommandFactory.Create(sql, new { Periodo = per }, CommandType.Text, cancellationToken))).ToList();
-        foreach (var r in rows)
+        await using var tx = await connection.BeginTransactionAsync(cancellationToken);
+        try
         {
-            r.Otros = r.Total - r.BaseGravada - r.NoGravado - r.Igv;
-        }
+            var docs = (await connection.QueryAsync<DocImp>(new CommandDefinition(
+                @"SELECT IdDocumento, RucComprador, CarSunat, TipoCp, SerieCp, NroCp, NroDocProveedor, Periodo, Declarada, ObservacionDeclaracion
+                  FROM dbo.CxpDocumentos WITH (UPDLOCK) WHERE IdActivo = 1 AND RucComprador IN @Rucs;",
+                new { Rucs = rucs }, tx, cancellationToken: cancellationToken))).ToList();
 
-        return rows;
+            var porCar = docs.ToLookup(d => (d.RucComprador.Trim(), d.CarSunat.Trim()));
+            var porNumero = docs.ToLookup(d => (d.RucComprador.Trim(), (d.TipoCp ?? "").Trim().TrimStart('0'), (d.SerieCp ?? "").Trim().ToUpperInvariant(), NormNro(d.NroCp)));
+
+            // Documento -> observacion de la lista (si se repite, gana la ultima fila)
+            var pendientes = new Dictionary<int, (DocImp Doc, string? Obs)>();
+            foreach (var f in filas)
+            {
+                var ruc = f.RucComprador!.Trim();
+                DocImp? hallado = null;
+                var porCarSunat = false;
+                var car = (f.CarSunat ?? string.Empty).Trim();
+                if (car.Length > 0)
+                {
+                    var l = porCar[(ruc, car)].ToList();
+                    if (l.Count == 1) { hallado = l[0]; porCarSunat = true; }
+                }
+
+                if (hallado is null && !string.IsNullOrWhiteSpace(f.SerieCp) && !string.IsNullOrWhiteSpace(f.NroCp))
+                {
+                    var l = porNumero[(ruc, (f.TipoCp ?? "").Trim().TrimStart('0'), f.SerieCp!.Trim().ToUpperInvariant(), NormNro(f.NroCp))].ToList();
+                    if (l.Count > 1 && !string.IsNullOrWhiteSpace(f.NroDocProveedor))
+                    {
+                        l = l.Where(d => (d.NroDocProveedor ?? "").Trim() == f.NroDocProveedor!.Trim()).ToList();
+                    }
+                    if (l.Count == 1) hallado = l[0];
+                }
+
+                if (hallado is null)
+                {
+                    res.NoEncontradas.Add($"{(f.TipoCp ?? "").Trim()} {(f.SerieCp ?? "").Trim()}-{(f.NroCp ?? "").Trim()} · prov. {(f.NroDocProveedor ?? "").Trim()} · {(f.Periodo ?? "").Trim()} · CAR {car}");
+                    continue;
+                }
+
+                if (porCarSunat) res.PorCarSunat++; else res.PorSerieNumero++;
+                var obs = string.IsNullOrWhiteSpace(f.Observacion) ? null : f.Observacion.Trim();
+                if (obs is { Length: > 200 }) obs = obs[..200];
+                pendientes[hallado.IdDocumento] = (hallado, obs);
+            }
+
+            res.Encontradas = pendientes.Count;
+
+            var periodoHasta = (request.PeriodoHasta ?? string.Empty).Trim().Replace("-", "");
+            if (periodoHasta.Length == 0)
+            {
+                periodoHasta = pendientes.Values.Select(v => v.Doc.Periodo ?? "").Where(p => p.Length == 6).DefaultIfEmpty("").Max() ?? "";
+            }
+            if (periodoHasta.Length != 6 || !periodoHasta.All(char.IsDigit))
+            {
+                throw new ArgumentException("No se pudo determinar el periodo limite (yyyyMM). Verifique la columna Periodo de la lista.");
+            }
+            res.PeriodoHasta = periodoHasta;
+
+            var aDeclarar = docs.Where(d => !pendientes.ContainsKey(d.IdDocumento) && !d.Declarada
+                                            && !string.IsNullOrEmpty(d.Periodo) && d.Periodo.Length == 6 && string.CompareOrdinal(d.Periodo, periodoHasta) <= 0).ToList();
+            res.ADeclarar = aDeclarar.Count;
+            res.RevertidasAPendiente = pendientes.Values.Count(v => v.Doc.Declarada);
+            res.YaPendientes = pendientes.Values.Count(v => !v.Doc.Declarada);
+
+            if (request.SoloAnalizar)
+            {
+                await tx.RollbackAsync(CancellationToken.None);
+                res.Mensaje = $"Análisis: {res.Encontradas} de {res.Recibidas} encontradas ({res.PorCarSunat} por CAR, {res.PorSerieNumero} por serie y número); {res.NoEncontradas.Count} no encontradas. "
+                              + $"Pasarían a declaradas {res.ADeclarar} documentos hasta {periodoHasta[4..]}-{periodoHasta[..4]}. No se grabó nada.";
+                return res;
+            }
+
+            var cambios = new List<AuditoriaCambioDto>();
+
+            foreach (var (doc, obs) in pendientes.Values)
+            {
+                await connection.ExecuteAsync(new CommandDefinition(
+                    @"UPDATE dbo.CxpDocumentos
+                      SET Declarada = 0, PeriodoDeclaracion = NULL, FechaDeclaracion = NULL, UsuarioDeclaracion = NULL, ObservacionDeclaracion = @Obs
+                      WHERE IdDocumento = @Id;",
+                    new { Id = doc.IdDocumento, Obs = obs }, tx, cancellationToken: cancellationToken));
+                var id = $"{doc.RucComprador}|{doc.CarSunat}";
+                if (doc.Declarada)
+                {
+                    cambios.Add(new AuditoriaCambioDto { Modulo = "FINANZAS", Entidad = "CxpDocumentos", IdRegistro = id, Accion = "UPDATE", Seccion = "DECLARACION_SUNAT", Campo = "Declarada", ValorAnterior = "1", ValorNuevo = "0", UsuarioAccion = usuario });
+                }
+                if (!string.Equals(doc.ObservacionDeclaracion, obs, StringComparison.Ordinal))
+                {
+                    cambios.Add(new AuditoriaCambioDto { Modulo = "FINANZAS", Entidad = "CxpDocumentos", IdRegistro = id, Accion = "UPDATE", Seccion = "DECLARACION_SUNAT", Campo = "ObservacionDeclaracion", ValorAnterior = doc.ObservacionDeclaracion, ValorNuevo = obs, UsuarioAccion = usuario });
+                }
+            }
+
+            foreach (var lote in aDeclarar.Chunk(500))
+            {
+                var ids = lote.Select(d => d.IdDocumento).ToList();
+                await connection.ExecuteAsync(new CommandDefinition(
+                    @"UPDATE dbo.CxpDocumentos
+                      SET Declarada = 1, PeriodoDeclaracion = Periodo, FechaDeclaracion = SYSDATETIME(), UsuarioDeclaracion = @Usuario
+                      WHERE IdDocumento IN @Ids AND Declarada = 0;",
+                    new { Ids = ids, Usuario = usuario }, tx, cancellationToken: cancellationToken));
+            }
+
+            // El declarado masivo NO se audita documento por documento (decenas de miles de filas dejaban la peticion en timeout): un solo registro resumen.
+            if (aDeclarar.Count > 0)
+            {
+                cambios.Add(new AuditoriaCambioDto { Modulo = "FINANZAS", Entidad = "CxpDocumentos", IdRegistro = $"IMPORTACION_PENDIENTES|{DateTime.UtcNow:yyyyMMddHHmmss}", Accion = "UPDATE", Seccion = "DECLARACION_SUNAT", Campo = "DeclaradaMasiva", ValorAnterior = "0", ValorNuevo = $"1 ({aDeclarar.Count} documentos de {string.Join(",", rucs)} hasta {periodoHasta}; periodo = mes del documento)", UsuarioAccion = usuario });
+            }
+
+            await tx.CommitAsync(cancellationToken);
+            res.Grabado = true;
+
+            foreach (var lote in cambios.Chunk(500))
+            {
+                await _auditoria.RegistrarLoteAsync(lote, cancellationToken);
+            }
+
+            res.Mensaje = $"Listo: {res.Encontradas} documentos quedan pendientes de declarar ({res.RevertidasAPendiente} estaban declarados) y {res.ADeclarar} pasaron a declarados con el mes de su documento. {res.NoEncontradas.Count} filas no se encontraron.";
+            return res;
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
     }
 
     public async Task<CxpDeclaracionResultadoDto> MarcarDeclaracionAsync(CxpDeclaracionRequestDto request, string usuario, CancellationToken cancellationToken = default)

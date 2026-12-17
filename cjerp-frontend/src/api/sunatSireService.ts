@@ -125,10 +125,18 @@ export type CxpDocumentoDetalle = {
   baseGravada: number; noGravado: number; igv: number; otros: number; total: number; moneda?: string | null; tipoCambio?: number | null;
   totalSoles?: number | null; estadoComprobante?: string | null; archivoOrigen?: string | null; fechaCarga: string;
   /** Control de declaración ante SUNAT (script Finanzas/26). */
-  declarada?: boolean; periodoDeclaracion?: string | null; fechaDeclaracion?: string | null; usuarioDeclaracion?: string | null;
+  declarada?: boolean; periodoDeclaracion?: string | null; fechaDeclaracion?: string | null; usuarioDeclaracion?: string | null; observacionDeclaracion?: string | null;
 };
 export type CxpDocumentoClave = { rucComprador: string; carSunat: string };
 export type CxpDeclaracionResultado = { solicitados: number; actualizados: number; sinCambio: number; mensaje: string };
+
+export type CxpPendienteFila = {
+  rucComprador: string; carSunat: string; tipoCp: string; serieCp: string; nroCp: string; nroDocProveedor: string; periodo: string; observacion: string;
+};
+export type CxpImportarPendientesResultado = {
+  recibidas: number; encontradas: number; porCarSunat: number; porSerieNumero: number; revertidasAPendiente: number; yaPendientes: number; aDeclarar: number;
+  periodoHasta?: string | null; rucEmpresas: string[]; noEncontradas: string[]; grabado: boolean; mensaje: string;
+};
 
 const BASE_URL = "/admin/sunat-sire";
 
@@ -169,13 +177,22 @@ export const sunatSireService = {
   descargarCompras(periodo: string, ruc: string | undefined, soloAnalizar: boolean) {
     return httpClient.post<CxpCargaResultado>(`${BASE_URL}/compras/descargar`, { periodo, ruc: ruc || null, soloAnalizar }, { timeout: 300000 });
   },
-  obtenerResumenCompras(anio: number) {
-    return httpClient.get<CxpResumen>(`${BASE_URL}/compras/resumen`, { params: { anio }, timeout: 30000 });
+  /** declaracion: "todas" (por defecto) | "declaradas" | "pendientes". */
+  obtenerResumenCompras(anio: number, declaracion: "todas" | "declaradas" | "pendientes" = "todas") {
+    return httpClient.get<CxpResumen>(`${BASE_URL}/compras/resumen`, { params: { anio, declaracion }, timeout: 30000 });
   },
   /** Comprobantes de compra de un periodo (yyyyMM) ya cargados en dbo.CxpDocumentos. */
   /** Marca (declarada = true, con periodoDeclaracion yyyyMM) o desmarca documentos de compra como declarados ante SUNAT. */
   declararCompras(documentos: CxpDocumentoClave[], declarada: boolean, periodoDeclaracion?: string) {
     return httpClient.post<CxpDeclaracionResultado>(`${BASE_URL}/compras/declaracion`, { documentos, declarada, periodoDeclaracion: periodoDeclaracion || null }, { timeout: 120000 });
+  },
+  /** Importa la lista de pendientes de declarar (soloAnalizar = true: informe sin grabar). */
+  importarPendientesDeclaracion(filas: CxpPendienteFila[], soloAnalizar: boolean, periodoHasta?: string) {
+    return httpClient.post<CxpImportarPendientesResultado>(`${BASE_URL}/compras/declaracion-importar`, { filas, soloAnalizar, periodoHasta: periodoHasta || null }, { timeout: 180000 });
+  },
+  /** Todos los documentos de compra pendientes de declarar, de cualquier periodo. */
+  obtenerDocumentosPendientes() {
+    return httpClient.get<CxpDocumentoDetalle[]>(`${BASE_URL}/compras/documentos-pendientes`, { timeout: 60000 });
   },
   obtenerDocumentosCompras(periodo: string) {
     return httpClient.get<CxpDocumentoDetalle[]>(`${BASE_URL}/compras/documentos-periodo`, { params: { periodo }, timeout: 30000 });

@@ -45,6 +45,8 @@ public class LogisticaEquiposService : ILogisticaEquiposService
     private const string DespachoSeriesSp = "dbo.sp_Logistica_Despacho_Series";
     private const string DespachoGrabarSp = "dbo.sp_Logistica_Despacho_Grabar";
     private const string DespachoRechazarSp = "dbo.sp_Logistica_Despacho_Rechazar";
+    private const string DespachoStockFaltanteSp = "dbo.sp_Logistica_Despacho_StockFaltante";
+    private const string DespachoActualizarStockSp = "dbo.sp_Logistica_Despacho_ActualizarStock";
     private const string EnvioConsultarSp = "dbo.sp_Logistica_Envio_Consultar";
     private const string EnvioGrabarSp = "dbo.sp_Logistica_Envio_Grabar";
     private const string AgenciaListarSp = "dbo.sp_Logistica_Agencia_Listar";
@@ -849,6 +851,49 @@ public class LogisticaEquiposService : ILogisticaEquiposService
             _sqlCommandFactory.Create(DespachoRechazarSp, parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 180)));
 
         return new LogisticaDespachoRechazarResultDto { Procesadas = parametros.Get<int?>("@Procesadas") ?? 0 };
+    }
+
+    public async Task<IEnumerable<LogisticaDespachoStockFaltanteDto>> ConsultarStockFaltanteDespachoAsync(
+        LogisticaDespachoStockConsultaDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.Items is null || request.Items.Count == 0)
+            throw new InvalidOperationException("No hay registros seleccionados.");
+
+        var parametros = new DynamicParameters();
+        parametros.Add("@Items", JsonSerializer.Serialize(request.Items, JsonOptions), DbType.String);
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        return await EjecutarAsync(() => connection.QueryAsync<LogisticaDespachoStockFaltanteDto>(
+            _sqlCommandFactory.Create(DespachoStockFaltanteSp, parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 60)));
+    }
+
+    public async Task<LogisticaDespachoStockActualizarResultDto> ActualizarStockDespachoAsync(
+        LogisticaDespachoStockActualizarDto request,
+        string usuario,
+        int? idEmpleadoCj,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.Items is null || request.Items.Count == 0)
+            throw new InvalidOperationException("No hay registros seleccionados.");
+        var motivo = NullIfWhiteSpace(request.Motivo) ?? throw new InvalidOperationException("Debe indicar el motivo de la actualización de stock.");
+        if (motivo.Length > 300) throw new InvalidOperationException("El motivo admite hasta 300 caracteres.");
+        if (request.Reales is null || request.Reales.Any(r => string.IsNullOrWhiteSpace(r.CodPap) || r.StockReal < 0))
+            throw new InvalidOperationException("El stock real debe ser un número mayor o igual a cero.");
+
+        var parametros = new DynamicParameters();
+        parametros.Add("@Items", JsonSerializer.Serialize(request.Items, JsonOptions), DbType.String);
+        parametros.Add("@Reales", JsonSerializer.Serialize(request.Reales, JsonOptions), DbType.String);
+        parametros.Add("@Motivo", motivo, DbType.String);
+        parametros.Add("@Usuario", usuario, DbType.String);
+        parametros.Add("@IdEmpleadoCj", idEmpleadoCj, DbType.Int32);
+        parametros.Add("@Procesados", dbType: DbType.Int32, direction: ParameterDirection.Output);
+
+        await using var connection = _sqlCommandFactory.CreateConnection();
+        await EjecutarAsync(() => connection.ExecuteAsync(
+            _sqlCommandFactory.Create(DespachoActualizarStockSp, parametros, CommandType.StoredProcedure, cancellationToken, commandTimeout: 120)));
+
+        return new LogisticaDespachoStockActualizarResultDto { Procesados = parametros.Get<int?>("@Procesados") ?? 0 };
     }
 
 

@@ -117,6 +117,8 @@ public sealed class CxpDocumentoDetalleDto
     public string? PeriodoDeclaracion { get; set; }
     public DateTime? FechaDeclaracion { get; set; }
     public string? UsuarioDeclaracion { get; set; }
+    /// <summary>Nota visible sobre la declaracion (p. ej. ANULADO, RECHAZADO, PAGADO).</summary>
+    public string? ObservacionDeclaracion { get; set; }
 }
 
 /// <summary>Documento de compra identificado por su clave unica (empresa compradora + CAR SUNAT).</summary>
@@ -140,5 +142,49 @@ public sealed class CxpDeclaracionResultadoDto
     public int Solicitados { get; set; }
     public int Actualizados { get; set; }
     public int SinCambio { get; set; }
+    public string Mensaje { get; set; } = string.Empty;
+}
+
+/// <summary>Fila de la lista de pendientes de declarar (copiada del Excel de control).</summary>
+public sealed class CxpPendienteFilaDto
+{
+    public string? RucComprador { get; set; }
+    public string? CarSunat { get; set; }
+    public string? TipoCp { get; set; }
+    public string? SerieCp { get; set; }
+    public string? NroCp { get; set; }
+    public string? NroDocProveedor { get; set; }
+    public string? Periodo { get; set; }
+    public string? Observacion { get; set; }
+}
+
+/// <summary>
+/// Importa la lista de documentos PENDIENTES de declarar: los de la lista quedan pendientes (con su observacion) y el resto de los documentos
+/// de esas empresas hasta PeriodoHasta pasa a declarado con PeriodoDeclaracion = mes del propio documento.
+/// </summary>
+public sealed class CxpImportarPendientesRequestDto
+{
+    public List<CxpPendienteFilaDto> Filas { get; set; } = new();
+    /// <summary>true = solo informe, no graba.</summary>
+    public bool SoloAnalizar { get; set; } = true;
+    /// <summary>yyyyMM; por defecto el mayor periodo de la lista.</summary>
+    public string? PeriodoHasta { get; set; }
+}
+
+public sealed class CxpImportarPendientesResultadoDto
+{
+    public int Recibidas { get; set; }
+    public int Encontradas { get; set; }
+    public int PorCarSunat { get; set; }
+    public int PorSerieNumero { get; set; }
+    /// <summary>Estaban declaradas y pasan a pendientes.</summary>
+    public int RevertidasAPendiente { get; set; }
+    public int YaPendientes { get; set; }
+    /// <summary>Documentos pendientes que pasan a declarados (no estan en la lista, periodo <= PeriodoHasta).</summary>
+    public int ADeclarar { get; set; }
+    public string? PeriodoHasta { get; set; }
+    public List<string> RucEmpresas { get; set; } = new();
+    public List<string> NoEncontradas { get; set; } = new();
+    public bool Grabado { get; set; }
     public string Mensaje { get; set; } = string.Empty;
 }

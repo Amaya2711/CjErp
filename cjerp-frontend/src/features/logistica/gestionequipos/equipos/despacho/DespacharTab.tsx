@@ -2,12 +2,14 @@ import { useState } from "react";
 import ConfirmDialog from "../../../../../components/base/ConfirmDialog";
 import type { GridColumn } from "../../../../../components/datagrid/types";
 import {
+  actualizarStockDespacho,
   consultarPorDespachar,
   despacharLineas,
   listarValidadoresDespacho,
   rechazarDespacho,
+  stockFaltanteDespacho,
 } from "../../../../../api/logisticaDespachoService";
-import type { DespachoValidador } from "../../../../../models/logisticaDespacho";
+import type { DespachoStockFaltante, DespachoValidador } from "../../../../../models/logisticaDespacho";
 import { getHttpErrorMessage } from "../../../../../utils/httpError";
 import { ingresoStyles as styles } from "../ingreso/ingresoComun";
 import { estilosPanel } from "./despachoUtil";
@@ -37,9 +39,14 @@ function PanelDespachar({ ctx }: { ctx: ContextoTab }) {
   const { marcadas } = ctx;
   const [validadores, setValidadores] = useState<DespachoValidador[]>([]);
   const [idValidador, setIdValidador] = useState("");
-  const [dialogo, setDialogo] = useState<"despachar" | "rechazar" | null>(null);
+  const [dialogo, setDialogo] = useState<"despachar" | "rechazar" | "stock" | null>(null);
   const [motivo, setMotivo] = useState("");
   const [busy, setBusy] = useState(false);
+  // "Actualizar stock": cuando el libro no tiene el stock en Despachado se pide el stock real y se repite la acción que falló.
+  const [stockFilas, setStockFilas] = useState<DespachoStockFaltante[]>([]);
+  const [stockReal, setStockReal] = useState<Record<string, string>>({});
+  const [stockMotivo, setStockMotivo] = useState("");
+  const [accionPendiente, setAccionPendiente] = useState<"despachar" | "rechazar">("despachar");
 
   const incompletas = marcadas.map((f) => ({ f, falta: faltantes(f) })).filter((x) => x.falta.length > 0);
 
@@ -91,10 +98,53 @@ function PanelDespachar({ ctx }: { ctx: ContextoTab }) {
       ctx.setMensaje(`Despacho autorizado: ${r.procesadas} línea(s).${r.conDiferencia > 0 ? ` ${r.conDiferencia} con diferencia que volvió a Disponible.` : ""}`);
     } catch (err) {
       setDialogo(null);
-      ctx.setError(getHttpErrorMessage(err, "No se pudo autorizar el despacho."));
+      await manejarError(getHttpErrorMessage(err, "No se pudo autorizar el despacho."), "despachar");
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Si el error es de stock insuficiente, abre el popup para declarar el stock real; si no, muestra el error. */
+  async function manejarError(mensaje: string, accion: "despachar" | "rechazar") {
+    if (!/stock insuficiente/i.test(mensaje)) return ctx.setError(mensaje);
+    try {
+      const filas = await stockFaltanteDespacho(marcadas.map((f) => ({ nroSolicitud: f.nroSolicitud, posicion: f.posicion })));
+      if (filas.length === 0) return ctx.setError(mensaje);
+      setStockFilas(filas);
+      setStockReal({});
+      setStockMotivo("Actualizar stock");
+      setAccionPendiente(accion);
+      setDialogo("stock");
+    } catch {
+      ctx.setError(mensaje);
+    }
+  }
+
+  const realValido = (f: DespachoStockFaltante) => {
+    const n = Number(stockReal[f.codPap]);
+    return stockReal[f.codPap] !== undefined && stockReal[f.codPap].trim() !== "" && Number.isFinite(n) && n >= f.requerido;
+  };
+
+  async function actualizarStock() {
+    setBusy(true);
+    ctx.setError("");
+    try {
+      await actualizarStockDespacho(
+        marcadas.map((f) => ({ nroSolicitud: f.nroSolicitud, posicion: f.posicion })),
+        stockFilas.map((f) => ({ codPap: f.codPap, stockReal: Number(stockReal[f.codPap]) })),
+        stockMotivo.trim(),
+      );
+      setDialogo(null);
+    } catch (err) {
+      setDialogo(null);
+      ctx.setError(getHttpErrorMessage(err, "No se pudo actualizar el stock."));
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    // Con el stock ya actualizado se repite la acción que había fallado.
+    if (accionPendiente === "despachar") await despachar();
+    else await rechazar();
   }
 
   async function rechazar() {
@@ -111,7 +161,7 @@ function PanelDespachar({ ctx }: { ctx: ContextoTab }) {
       ctx.setMensaje(`Rechazadas: ${r.procesadas} línea(s).`);
     } catch (err) {
       setDialogo(null);
-      ctx.setError(getHttpErrorMessage(err, "No se pudo rechazar."));
+      await manejarError(getHttpErrorMessage(err, "No se pudo rechazar."), "rechazar");
     } finally {
       setBusy(false);
     }
@@ -155,6 +205,55 @@ function PanelDespachar({ ctx }: { ctx: ContextoTab }) {
         confirmLabel={busy ? "Despachando…" : "Despachar"}
         confirmDisabled={busy || !idValidador}
         onConfirm={() => void despachar()}
+        onCancel={() => setDialogo(null)}
+      />
+
+      <ConfirmDialog
+        open={dialogo === "stock"}
+        title="Actualizar stock"
+        message={
+          <>
+            <div style={{ fontSize: 13 }}>
+              El sistema no tiene registrado este stock para despachar. Indique el <b>stock real</b> de cada material (debe cubrir lo requerido); al
+              confirmar se actualiza el stock con el movimiento «ACTUALIZAR STOCK» y se continúa con {accionPendiente === "despachar" ? "el despacho" : "el rechazo"}.
+            </div>
+            {stockFilas.map((f) => (
+              <div key={f.codPap} style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid #E2E8F0" }}>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{`${f.codPap} · ${f.nombreMaterial ?? ""}`}</div>
+                <div style={{ fontSize: 12, color: "#475569" }}>
+                  {`Requerido: ${f.requerido} · En Despachado: ${f.despachado} · Aprobado: ${f.aprobado} · Disponible: ${f.disponible}`}
+                </div>
+                <label style={{ ...estilosPanel.campo, marginTop: 4 }}>
+                  Stock real
+                  <input
+                    type="number"
+                    min={0}
+                    value={stockReal[f.codPap] ?? ""}
+                    onChange={(e) => setStockReal((s) => ({ ...s, [f.codPap]: e.target.value }))}
+                    style={{ ...styles.input, width: 140 }}
+                  />
+                </label>
+                {stockReal[f.codPap] !== undefined && stockReal[f.codPap] !== "" && !realValido(f) && (
+                  <div style={{ color: "#991B1B", fontSize: 12 }}>
+                    {`El stock real debe ser al menos ${f.requerido}. Si no lo hay, reduzca la cantidad o rechace la línea.`}
+                  </div>
+                )}
+              </div>
+            ))}
+            <label style={{ ...estilosPanel.campo, marginTop: 10 }}>
+              Motivo
+              <input
+                value={stockMotivo}
+                onChange={(e) => setStockMotivo(e.target.value)}
+                maxLength={300}
+                style={{ ...styles.input, width: "100%" }}
+              />
+            </label>
+          </>
+        }
+        confirmLabel={busy ? "Actualizando…" : "Actualizar stock y continuar"}
+        confirmDisabled={busy || !stockMotivo.trim() || stockFilas.some((f) => !realValido(f))}
+        onConfirm={() => void actualizarStock()}
         onCancel={() => setDialogo(null)}
       />
 
