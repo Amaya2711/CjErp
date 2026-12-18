@@ -68,6 +68,21 @@ public class OrdenCompraCabeceraDto
     /// (una OC puede tener 1 a N). Se completa en BuscarCabeceraAsync; el SP solo devuelve la primera posición.
     /// </summary>
     public List<OrdenCompraCabeceraOtDto> Ots { get; set; } = new();
+
+    /// <summary>Resumen de cada posición de la OC (columna Detalle de la bandeja de aprobación).</summary>
+    public List<OrdenCompraCabeceraDetalleDto> DetallePosiciones { get; set; } = new();
+}
+
+public class OrdenCompraCabeceraDetalleDto
+{
+    public int Fila { get; set; }
+    public string Cliente { get; set; } = string.Empty;
+    public string Proyecto { get; set; } = string.Empty;
+    public string Site { get; set; } = string.Empty;
+    public string TipoTrabajo { get; set; } = string.Empty;
+    public string Ot { get; set; } = string.Empty;
+    public string Tarea { get; set; } = string.Empty;
+    public string Detalle { get; set; } = string.Empty;
 }
 
 public class OrdenCompraCabeceraOtDto

@@ -11,6 +11,8 @@ export type OrdenCompraCabeceraOtDto = {
 export type OrdenCompraCabeceraDto = {
   /** Combinaciones distintas cliente/proyecto/site/tipo de trabajo/tarea de todas las posiciones de la OC. */
   ots?: OrdenCompraCabeceraOtDto[];
+  /** Texto "Detalle" de cada posición de la OC. */
+  detallePosiciones?: { fila: number; cliente: string; proyecto: string; site: string; tipoTrabajo: string; ot: string; tarea: string; detalle: string }[];
   idOc: number;
   idSolicitante: number;
   solicitante: string;

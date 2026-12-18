@@ -201,8 +201,8 @@ export default function SolicitudPlantaTab() {
         <button type="button" style={styles.primary} onClick={agregar}>
           Agregar
         </button>
-        <button type="button" style={styles.secondary} onClick={() => setDialogoMaterial(true)} title="Crear o modificar un material de planta">
-          Material…
+        <button type="button" style={styles.secondary} onClick={() => setDialogoMaterial(true)} title="Crear un material nuevo (código 50…) o modificar uno existente">
+          Crear / modificar material
         </button>
       </div>
 
@@ -250,7 +250,7 @@ export default function SolicitudPlantaTab() {
 
       {dialogoMaterial ? (
         <MaterialDialog
-          materiales={opcionesMaterial}
+          materiales={catalogos.materiales}
           unidades={catalogos.unidades.map((u) => u.nombre ?? u.codigo)}
           onClose={() => setDialogoMaterial(false)}
           onGuardado={(codigo) => {
@@ -259,48 +259,91 @@ export default function SolicitudPlantaTab() {
             setDialogoMaterial(false);
             setMensaje("Material guardado.");
           }}
-          nombreDe={(codigo) => catalogos.materiales.find((m) => m.codigo === codigo)}
+          onUsar={(codigo) => {
+            setCodPap(codigo);
+            setDialogoMaterial(false);
+          }}
         />
       ) : null}
     </div>
   );
 }
 
-/** Alta o modificación de un material de planta (código 50…). Panel "Grabar material" del sistema antiguo. */
+type MaterialCat = { codigo: string; nombre?: string | null; extra?: string | null };
+
+const normalizar = (t: string) =>
+  t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Alta o modificación de un material de planta (código 50…). Dos modos separados: "Crear nuevo" (filtra en vivo los materiales
+ * existentes mientras se escribe y bloquea el nombre repetido) y "Modificar existente" (se busca y se corrige nombre/unidad).
+ */
 function MaterialDialog({
   materiales,
   unidades,
-  nombreDe,
   onClose,
   onGuardado,
+  onUsar,
 }: {
-  materiales: { id: string; etiqueta: string }[];
+  materiales: MaterialCat[];
   unidades: string[];
-  nombreDe: (codigo: string) => { nombre?: string | null; extra?: string | null } | undefined;
   onClose: () => void;
   onGuardado: (codPap: string) => void;
+  onUsar: (codPap: string) => void;
 }) {
+  const [modo, setModo] = useState<"crear" | "modificar">("crear");
   const [existente, setExistente] = useState<string | null>(null);
   const [nombre, setNombre] = useState("");
+  const [busqueda, setBusqueda] = useState("");
   const [unidad, setUnidad] = useState("UND");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
 
-  const elegir = (codigo: string | null) => {
-    setExistente(codigo);
-    const m = codigo ? nombreDe(codigo) : undefined;
-    if (m) {
-      setNombre(m.nombre ?? "");
-      setUnidad(m.extra || "UND");
-    }
+  const indice = useMemo(() => materiales.map((m) => ({ m, n: normalizar(m.nombre ?? "") })), [materiales]);
+
+  const cambiarModo = (nuevo: "crear" | "modificar") => {
+    setModo(nuevo);
+    setExistente(null);
+    setNombre("");
+    setBusqueda("");
+    setUnidad("UND");
+    setError("");
   };
 
+  const elegir = (codigo: string | null) => {
+    setExistente(codigo);
+    const m = codigo ? materiales.find((x) => x.codigo === codigo) : undefined;
+    setNombre(m?.nombre ?? "");
+    setUnidad(m?.extra || "UND");
+  };
+
+  const palabrasBusqueda = normalizar(busqueda).split(" ").filter(Boolean);
+  const coincidencias = useMemo(
+    () =>
+      palabrasBusqueda.length === 0
+        ? []
+        : indice.filter(({ m, n }) => palabrasBusqueda.every((p) => n.includes(p) || m.codigo.includes(p))),
+    [indice, palabrasBusqueda.join(" ")], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const buscado = normalizar(nombre);
+  const palabras = buscado.split(" ").filter(Boolean);
+  const parecidos = useMemo(
+    () =>
+      palabras.length === 0
+        ? []
+        : indice.filter(({ m, n }) => m.codigo !== existente && palabras.every((p) => n.includes(p))),
+    [indice, palabras.join(" "), existente], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const repetido = buscado ? parecidos.find(({ n }) => n === buscado)?.m : undefined;
+  const puedeGuardar = !guardando && !!nombre.trim() && !repetido && (modo === "crear" || !!existente);
+
   const guardar = async () => {
-    if (!nombre.trim()) return setError("Ingrese el nombre del material.");
+    if (!puedeGuardar) return;
     setGuardando(true);
     setError("");
     try {
-      const r = await guardarMaterialPlanta({ codPap: existente ?? undefined, nombreMaterial: nombre.trim(), unidadMedida: unidad });
+      const r = await guardarMaterialPlanta({ codPap: modo === "modificar" ? existente ?? undefined : undefined, nombreMaterial: nombre.trim(), unidadMedida: unidad });
       onGuardado(r.codPap);
     } catch (err) {
       setError(getHttpErrorMessage(err, "No se pudo guardar el material."));
@@ -308,25 +351,100 @@ function MaterialDialog({
     }
   };
 
+  const tab = (activo: boolean) => ({ ...(activo ? styles.primary : styles.secondary), flex: 1 });
+
   return (
     <div style={styles.overlay}>
-      <div style={styles.dialogo}>
-        <strong>{existente ? "Modificar material" : "Nuevo material"}</strong>
+      <div style={{ ...styles.dialogo, width: "min(1000px, 96vw)" }}>
+        <strong>Material de planta (código 50…)</strong>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" style={tab(modo === "crear")} onClick={() => cambiarModo("crear")} disabled={guardando}>Crear nuevo</button>
+          <button type="button" style={tab(modo === "modificar")} onClick={() => cambiarModo("modificar")} disabled={guardando}>Modificar existente</button>
+        </div>
         {error ? <div style={styles.error}>{error}</div> : null}
-        <span style={styles.etiqueta}>Modificar uno existente (opcional)</span>
-        <CampoBuscable opciones={materiales} value={existente} onChange={elegir} placeholder="Buscar material existente" style={{ ...styles.input, width: "100%" }} />
-        <span style={styles.etiqueta}>Nombre</span>
-        <input value={nombre} onChange={(e) => setNombre(e.target.value)} style={styles.input} maxLength={300} />
-        <span style={styles.etiqueta}>Unidad de medida</span>
-        <select value={unidad} onChange={(e) => setUnidad(e.target.value)} style={styles.input}>
-          {[...new Set(["UND", ...unidades])].map((u) => (
-            <option key={u} value={u}>{u}</option>
-          ))}
-        </select>
+
+        {modo === "modificar" && !existente ? (
+          <>
+            <span style={styles.etiqueta}>Buscar el material a modificar</span>
+            <input
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              style={styles.input}
+              autoFocus
+              placeholder="Escriba parte del nombre o el código"
+            />
+            {coincidencias.length > 0 ? (
+              <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, maxHeight: 260, overflow: "auto" }}>
+                <div style={{ ...styles.etiqueta, padding: "6px 10px", background: "#f8fafc" }}>
+                  {coincidencias.length} material(es) encontrados:
+                </div>
+                {coincidencias.slice(0, 50).map(({ m }) => (
+                  <div key={m.codigo} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 10px", fontSize: 12, borderTop: "1px solid #f1f5f9" }}>
+                    <span>{m.nombre} <span style={{ color: "#64748b" }}>· {m.codigo} · {m.extra || "UND"}</span></span>
+                    <button type="button" style={{ border: 0, background: "none", color: "#2563eb", cursor: "pointer", fontSize: 12 }} onClick={() => elegir(m.codigo)}>Modificar</button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: "#64748b" }}>{busqueda.trim() ? "No hay materiales con ese texto." : "Escriba para buscar."}</div>
+            )}
+          </>
+        ) : null}
+        {modo === "modificar" && existente ? (
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#475569" }}>
+            <span>Modificando el material <strong>{existente}</strong></span>
+            <button type="button" style={{ border: 0, background: "none", color: "#2563eb", cursor: "pointer", fontSize: 12 }} onClick={() => elegir(null)}>Elegir otro</button>
+          </div>
+        ) : null}
+
+        {modo === "crear" || existente ? (
+          <>
+            <span style={styles.etiqueta}>{modo === "crear" ? "Nombre del nuevo material" : "Nombre"}</span>
+            <input
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              style={styles.input}
+              maxLength={300}
+              autoFocus={modo === "crear"}
+              placeholder={modo === "crear" ? "Escriba el nombre: abajo verá si ya existe" : undefined}
+            />
+            <span style={styles.etiqueta}>Unidad de medida</span>
+            <select value={unidad} onChange={(e) => setUnidad(e.target.value)} style={styles.input}>
+              {[...new Set(["UND", ...unidades])].map((u) => (
+                <option key={u} value={u}>{u}</option>
+              ))}
+            </select>
+
+            {repetido ? (
+              <div style={styles.error}>Ya existe un material con ese nombre ({repetido.codigo}). No se puede duplicar.</div>
+            ) : null}
+            {parecidos.length > 0 ? (
+              <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, maxHeight: 180, overflow: "auto" }}>
+                <div style={{ ...styles.etiqueta, padding: "6px 10px", background: "#f8fafc" }}>
+                  Ya existen {parecidos.length} material(es) parecidos:
+                </div>
+                {parecidos.slice(0, 30).map(({ m }) => (
+                  <div key={m.codigo} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 10px", fontSize: 12, borderTop: "1px solid #f1f5f9" }}>
+                    <span>{m.nombre} <span style={{ color: "#64748b" }}>· {m.codigo} · {m.extra || "UND"}</span></span>
+                    <span style={{ display: "flex", gap: 10 }}>
+                      <button type="button" style={{ border: 0, background: "none", color: "#2563eb", cursor: "pointer", fontSize: 12 }} onClick={() => onUsar(m.codigo)}>Usar este</button>
+                      {modo === "crear" ? (
+                        <button type="button" style={{ border: 0, background: "none", color: "#475569", cursor: "pointer", fontSize: 12 }} onClick={() => { setModo("modificar"); elegir(m.codigo); }}>Modificar</button>
+                      ) : null}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : modo === "crear" && buscado ? (
+              <div style={{ fontSize: 12, color: "#15803d" }}>No existe ningún material con ese nombre: puede crearlo.</div>
+            ) : null}
+          </>
+        ) : null}
+
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <button type="button" style={styles.secondary} onClick={onClose} disabled={guardando}>Cancelar</button>
-          <button type="button" style={styles.primary} onClick={() => void guardar()} disabled={guardando}>
-            {guardando ? "Guardando…" : "Guardar"}
+          <button type="button" style={{ ...styles.primary, opacity: puedeGuardar ? 1 : 0.5 }} onClick={() => void guardar()} disabled={!puedeGuardar}>
+            {guardando ? "Guardando…" : modo === "crear" ? "Crear material" : "Guardar cambios"}
           </button>
         </div>
       </div>

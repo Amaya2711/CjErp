@@ -274,6 +274,13 @@ builder.Services.AddHttpClient<ISunatSireClient, CjERP.Infrastructure.Services.S
 {
     client.Timeout = TimeSpan.FromSeconds(120);
 });
+// Guia de Remision Electronica (SUNAT): certificado y EnvioHabilitado solo por user-secrets / variables SunatGre__* (nunca en appsettings).
+builder.Services.Configure<SunatGreSettings>(builder.Configuration.GetSection("SunatGre"));
+builder.Services.AddHttpClient<CjERP.Infrastructure.Services.Sunat.Gre.SunatGreClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(120);
+});
+builder.Services.AddScoped<IGuiaRemisionService, GuiaRemisionService>();
 builder.Services.AddScoped<ICxcDetraccionesService, CxcDetraccionesService>();
 builder.Services.AddHttpClient<IConciliacionBcpService, ConciliacionBcpService>(client =>
 {

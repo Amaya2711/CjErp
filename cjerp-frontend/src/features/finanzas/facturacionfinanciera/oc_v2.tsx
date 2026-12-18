@@ -66,6 +66,12 @@ const textoOt = (ot: OrdenCompraCabeceraOtDto) =>
   [ot.cliente, ot.proyecto, ot.site, ot.tipoTrabajo, ot.tarea].map((v) => (v ?? "").trim()).filter(Boolean).join(" / ");
 
 // Resumen de todas las combinaciones de la OC (concatenadas; la celda lo trunca y el clic abre el detalle completo).
+// Resumen de las posiciones de la OC con las mismas columnas de "Ver detalle" (se trunca en la celda).
+const resumenDetalleOcBandeja = (item: OrdenCompraCabeceraDto) =>
+  (item.detallePosiciones ?? [])
+    .map((p) => [p.fila, p.cliente, p.proyecto, p.site, p.tipoTrabajo, p.ot, p.tarea, p.detalle].map((v) => String(v ?? "").trim()).filter(Boolean).join(" / "))
+    .join(" | ");
+
 const resumenOtsCabecera = (item: OrdenCompraCabeceraDto) => {
   const ots = item.ots ?? [];
   if (ots.length === 0) {
@@ -1000,6 +1006,23 @@ export default function OcV2Page() {
   const [mostrarMotivoRechazo, setMostrarMotivoRechazo] = useState(false);
   const [motivoRechazo, setMotivoRechazo] = useState("");
   const [detalleCompleto, setDetalleCompleto] = useState<string | null>(null);
+  const [detalleOcModal, setDetalleOcModal] = useState<{ idOc: number; rows: OrdenCompraDetalleDto[]; loading: boolean } | null>(null);
+  const abrirDetalleOcModal = async (idOc: number) => {
+    const cached = detalleOcCacheRef.current.get(idOc);
+    if (cached) {
+      setDetalleOcModal({ idOc, rows: cached, loading: false });
+      return;
+    }
+    setDetalleOcModal({ idOc, rows: [], loading: true });
+    try {
+      const response = await buscarOrdenCompraDetalle({ idOc: String(idOc) });
+      const rows = Array.isArray(response) ? response : [];
+      detalleOcCacheRef.current.set(idOc, rows);
+      setDetalleOcModal((actual) => (actual?.idOc === idOc ? { idOc, rows, loading: false } : actual));
+    } catch {
+      setDetalleOcModal((actual) => (actual?.idOc === idOc ? { idOc, rows: [], loading: false } : actual));
+    }
+  };
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -3322,6 +3345,54 @@ export default function OcV2Page() {
         );
       },
     },
+    {
+      dataField: "detalleTextoBandeja",
+      caption: "Detalle",
+      width: 260,
+      visible: false,
+      calculateCellValue: (item) => (item.detallePosiciones ?? []).map((p) => p.detalle).filter(Boolean).join(" | "),
+      cellRender: (_value, item) => {
+        const posiciones = (item.detallePosiciones ?? []).filter((p) => p.detalle);
+        if (posiciones.length === 0) return "-";
+        const completo = posiciones.map((p) => (posiciones.length > 1 ? `Posición ${p.fila}: ${p.detalle}` : p.detalle)).join("\n\n");
+        return (
+          <button
+            type="button"
+            style={styles.truncatedCellButton}
+            title="Clic para ver el detalle completo"
+            onClick={(event) => {
+              event.stopPropagation();
+              setDetalleCompleto(completo);
+            }}
+          >
+            {posiciones.map((p) => p.detalle).join(" | ")}
+          </button>
+        );
+      },
+    },
+    {
+      dataField: "detalleOcBandeja",
+      caption: "Detalle OC",
+      width: 320,
+      calculateCellValue: (item) => resumenDetalleOcBandeja(item),
+      cellRender: (_value, item) => {
+        const texto = resumenDetalleOcBandeja(item);
+        if (!texto) return "-";
+        return (
+          <button
+            type="button"
+            style={styles.truncatedCellButton}
+            title="Clic para ver el detalle completo de la OC"
+            onClick={(event) => {
+              event.stopPropagation();
+              void abrirDetalleOcModal(item.idOc);
+            }}
+          >
+            {texto}
+          </button>
+        );
+      },
+    },
     { dataField: "comprobante", caption: "Comprobante", width: 150, calculateCellValue: (item) => normalizarTexto(item.comprobante) || "-" },
     {
       dataField: "subtotal",
@@ -4473,7 +4544,7 @@ export default function OcV2Page() {
             key={nivelAprobacion}
             dataSource={cabecerasBandeja}
             keyExpr="idOc"
-            columns={bandejaColumns}
+            columns={bandejaColumns.filter((column) => column.dataField !== "verDetalle")}
             height="calc(var(--app-vh) - 520px)"
             loading={loading}
             noDataText="No hay ordenes pendientes para este nivel."
@@ -5149,6 +5220,34 @@ export default function OcV2Page() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      ) : null}
+
+      {detalleOcModal ? (
+        <div style={styles.modalOverlay}>
+          <div style={{ ...styles.modalCard, width: "min(1300px, 96vw)", maxWidth: "96vw" }}>
+            <h3 style={{ marginTop: 0, marginBottom: 12, color: "#17143A" }}>OC-{detalleOcModal.idOc} · Detalle</h3>
+            <DataGridPro<OrdenCompraDetalleDto>
+              dataSource={detalleOcModal.rows}
+              keyExpr={detalleKey}
+              columns={detalleGridColumns}
+              height={360}
+              loading={detalleOcModal.loading}
+              noDataText="Sin posiciones para mostrar."
+              paging={false}
+              allowExport={false}
+              showGroupPanel={false}
+              showSearchPanel={false}
+              showFilterRow={false}
+              rowAlternation={false}
+              rowPadding="4px 8px"
+            />
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 16 }}>
+              <button type="button" style={styles.secondaryButton} onClick={() => setDetalleOcModal(null)}>
+                Cerrar
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

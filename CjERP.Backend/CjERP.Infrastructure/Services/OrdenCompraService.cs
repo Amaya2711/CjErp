@@ -119,6 +119,24 @@ public class OrdenCompraService : IOrdenCompraService
         GROUP BY det.IdOc, cli.NombreCliente, pro.NombreProyecto, siteOc.NombreSite, det.IdSite, det.TipoTrabajo, tarea.ValorIni
         ORDER BY det.IdOc, cli.NombreCliente, pro.NombreProyecto, siteOc.NombreSite;
         """;
+    private const string BuscarDetallePosicionesSql = """
+        SELECT det.IdOc,
+               det.Fila,
+               ISNULL(LTRIM(RTRIM(cli.NombreCliente)), '') AS Cliente,
+               ISNULL(LTRIM(RTRIM(pro.NombreProyecto)), '') AS Proyecto,
+               ISNULL(NULLIF(LTRIM(RTRIM(siteOc.NombreSite)), ''), ISNULL(CONVERT(varchar(50), det.IdSite), '')) AS Site,
+               ISNULL(LTRIM(RTRIM(det.TipoTrabajo)), '') AS TipoTrabajo,
+               ISNULL(CONVERT(varchar(50), det.Ot), '') AS Ot,
+               ISNULL(LTRIM(RTRIM(tarea.ValorIni)), '') AS Tarea,
+               ISNULL(LTRIM(RTRIM(det.Detalle)), '') AS Detalle
+        FROM dbo.DetOrdenCompra det
+        LEFT JOIN dbo.Cliente cli ON cli.IdCliente = det.IdCliente
+        LEFT JOIN dbo.Proyecto pro ON pro.IdProyecto = det.IdProyecto
+        LEFT JOIN dbo.Site siteOc ON siteOc.IdSite = det.IdSite AND siteOc.Correlativo = det.Correlativo
+        LEFT JOIN dbo.Constante tarea ON tarea.Campo = 'TAREA' AND tarea.Correlativo = det.IdTarea
+        WHERE det.IdOc IN (SELECT TRY_CONVERT(int, ids.value) FROM STRING_SPLIT(@IdsOcCsv, ',') ids)
+        ORDER BY det.IdOc, det.Fila;
+        """;
     private const string BuscarDestinatariosCorreoOcSql = """
         SELECT DISTINCT LTRIM(RTRIM(ValorIni))
         FROM dbo.Constante
@@ -625,6 +643,19 @@ public class OrdenCompraService : IOrdenCompraService
         public string Tarea { get; set; } = string.Empty;
     }
 
+    private sealed class DetallePosicionLookup
+    {
+        public int IdOc { get; set; }
+        public int Fila { get; set; }
+        public string Cliente { get; set; } = string.Empty;
+        public string Proyecto { get; set; } = string.Empty;
+        public string Site { get; set; } = string.Empty;
+        public string TipoTrabajo { get; set; } = string.Empty;
+        public string Ot { get; set; } = string.Empty;
+        public string Tarea { get; set; } = string.Empty;
+        public string Detalle { get; set; } = string.Empty;
+    }
+
     private sealed class EmpleadoEquivalenciaCj
     {
         public int IdEmpleado { get; set; }
@@ -726,6 +757,33 @@ public class OrdenCompraService : IOrdenCompraService
         {
             if (otsPorOc.TryGetValue(cabecera.IdOc, out var ots))
                 cabecera.Ots = ots;
+        }
+
+        var detallesFilas = await connection.QueryAsync<DetallePosicionLookup>(
+            new CommandDefinition(
+                BuscarDetallePosicionesSql,
+                new { IdsOcCsv = string.Join(',', idsOc) },
+                cancellationToken: cancellationToken,
+                commandTimeout: 120));
+        var detallesPorOc = detallesFilas
+            .GroupBy(item => item.IdOc)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(item => new OrdenCompraCabeceraDetalleDto
+                {
+                    Fila = item.Fila,
+                    Cliente = item.Cliente,
+                    Proyecto = item.Proyecto,
+                    Site = item.Site,
+                    TipoTrabajo = item.TipoTrabajo,
+                    Ot = item.Ot,
+                    Tarea = item.Tarea,
+                    Detalle = item.Detalle,
+                }).ToList());
+        foreach (var cabecera in cabeceras)
+        {
+            if (detallesPorOc.TryGetValue(cabecera.IdOc, out var detallePosiciones))
+                cabecera.DetallePosiciones = detallePosiciones;
         }
 
         var validadores = await connection.QueryAsync<ValidadorOcLookup>(
