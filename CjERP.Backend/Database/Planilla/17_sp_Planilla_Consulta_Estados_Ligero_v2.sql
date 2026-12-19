@@ -125,7 +125,7 @@ BEGIN
         a.IdProyecto, a.IdResponsable, a.IdSite, a.CorreSite, a.Usuario, a.Ot, a.IdCliente, a.IdBien,
         a.IdComprobante, a.IdTipoPago, a.IdRendicion, a.HoraCreacion, a.Responsable, a.IdTipoDoc, a.Fila,
         a.IdTransferencia, a.Tipo_Trabajo, a.IdOc, a.MontoRetencion, a.TotalPagar, a.IdTarea, a.imgFactura,
-        a.idprovisional, a.serie, a.NroOperacion, a.Observacion, a.IdBanco, a.FechaReaprobador,
+        a.idprovisional, a.serie, a.NroOperacion, a.Observacion, a.IdBanco, a.FechaReaprobador, a.IdRegularizar,
         a.Cuenta AS CuentaPlanilla,
         -- OT del recibo normalizada; sin OT (vacia, 0 o NULL) los totales se toman del sitio.
         CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(CONVERT(VARCHAR(50), a.OT), '')))) IN ('', '0', 'NULL') THEN '' ELSE LTRIM(RTRIM(CONVERT(VARCHAR(50), a.OT))) END AS OtNorm,
@@ -336,6 +336,7 @@ BEGIN
         a.serie,
         a.NroOperacion,
         a.FechaReaprobador,
+        a.IdRegularizar,
         CAST(a.Observacion AS VARCHAR(MAX)) AS ObservacionPlanilla,
         CAST(a.Observacion AS VARCHAR(MAX)) AS Observacion,
         a.Subtotal AS SubtotalOriginal,
@@ -506,7 +507,7 @@ BEGIN
         SubtotalOriginal, IgvOriginal, TotalOriginal, SumaEmp, SumaEmpSolesNativo, SumaEmpUsdNativo,
         SumaEmpEurNativo, SumaEmpDopNativo, SumaEmpCopNativo, CantRecibosEmp,
         IdGestor, IdSolicitanteCj, IdGestorCj, IdValidadorCj, FechaReaprobador,
-        TotalOcFila, PagadoOcFila
+        TotalOcFila, PagadoOcFila, IdRegularizar
     FROM #R
     ORDER BY Corre DESC;
 END;

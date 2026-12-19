@@ -187,6 +187,8 @@ export default function SeguridadPermisosAccionesPage() {
         { value: "tab.observadas", label: "Observadas" },
         { value: "tab.ficticio", label: "% Ficticio > 70" },
         { value: "tab.ocpendiente", label: "OC por aprobar" },
+        { value: "tab.regularizar", label: "Regularizar" },
+        { value: "tab.analisis", label: "Análisis" },
       ];
     }
 

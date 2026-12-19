@@ -19,6 +19,9 @@
   - Con estado 10 o con diferencia la observacion es obligatoria.
   - Estado 16 (x foliar) solo aplica a materiales 10 y 40; si se elige 16 para otro material, la linea pasa directo a 20 (culminado).
   - Todo en una transaccion: si falta stock en el bucket de origen (51001) se revierte todo.
+  - Lineas del sistema antiguo (CabSolicitud.IdWeb <> 1): si el bucket de origen de StockSaldo no alcanza pero MaterialStock
+    (columna Cruce/Cierre/Folio) si lo respalda, el SP completa automaticamente la diferencia con un movimiento 'AJUSTE' antes de
+    mover. Las solicitudes nuevas (IdWeb = 1) no se autocompletan. Reemplaza el ajuste manual del script 46.
   - No genera numero de cierre, PDF ni correo (el sistema antiguo lo hacia al cerrar).
 
   Este script tambien crea dbo.sp_Logistica_Cierre_ActualizarLinea: edicion directa de la Serie, la Observacion o el Monto de envio
@@ -219,6 +222,29 @@ BEGIN
 
     -- Stock: lo conforme del bucket de la etapa al del estado elegido; la diferencia, a Excedente. Falla si no alcanza (51001).
     DECLARE @op varchar(40) = @etapa;
+
+    -- Lineas del sistema antiguo (CabSolicitud.IdWeb distinto de 1): el VB no mueve StockSaldo, asi que el bucket de la etapa puede
+    -- estar vacio aunque la cantidad exista en MaterialStock. Se completa SOLO lo que falta y SOLO hasta lo que respalda
+    -- MaterialStock (no se crea stock de la nada); si no alcanza, sp_Stock_Mover falla con 51001 como siempre. Las solicitudes del
+    -- sistema nuevo (IdWeb = 1) nunca se autocompletan: un faltante ahi es un error real.
+    DECLARE @salida decimal(18,4) = CASE WHEN @b0 <> @be THEN @conf ELSE 0 END + @dif;
+    IF @salida > 0
+       AND NOT EXISTS (SELECT 1 FROM dbo.CabSolicitud a WHERE CAST(a.NroSolicitud AS nvarchar(50)) = @NroSolicitud AND a.IdWeb = 1)
+    BEGIN
+      DECLARE @saldoB0 decimal(18,4) = ISNULL((SELECT Cantidad FROM dbo.StockSaldo WHERE CodPap = @cod AND IdAlmacen = 0 AND Bucket = @b0), 0);
+      DECLARE @legadoB0 decimal(18,4) = ISNULL((SELECT CASE @b0 WHEN 'Cruce' THEN m.Cruce WHEN 'Cierre' THEN m.Cierre WHEN 'Folio' THEN m.Folio END
+                                                FROM dbo.MaterialStock m WHERE m.CodPap = @cod), 0);
+      IF @saldoB0 < @salida AND @legadoB0 >= @salida
+      BEGIN
+        DECLARE @faltaB0 decimal(18,4) = @salida - @saldoB0;
+        EXEC dbo.sp_Stock_Mover
+          @CodPap = @cod, @BucketOrigen = NULL, @BucketDestino = @b0, @Cantidad = @faltaB0,
+          @Operacion = 'AJUSTE', @NroSolicitud = @NroSolicitud, @Posicion = @Posicion, @CorrelativoDet = @corr,
+          @IdEstadoDoc = @s0, @Usuario = @Usuario, @IdEmpleadoCj = @IdEmpleadoCj,
+          @Observacion = N'Sincroniza el bucket con MaterialStock: linea del sistema antiguo';
+      END;
+    END;
+
     -- Si el bucket de origen y el de destino son el mismo (x Foliar que sigue en 16 con diferencia), lo conforme no se mueve.
     IF @b0 <> @be
     EXEC dbo.sp_Stock_Mover

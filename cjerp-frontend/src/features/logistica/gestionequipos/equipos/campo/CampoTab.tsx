@@ -291,6 +291,8 @@ export default function CampoTab({
     setConfirmar(false);
     setGuardando(true);
     let hechas = 0;
+    // buscar() limpia el error: se guarda aquí y se vuelve a mostrar después de recargar la grilla.
+    let fallo = "";
     try {
       for (const f of elegiblesCierre) {
         await cambiarEstadoCierre({
@@ -305,11 +307,12 @@ export default function CampoTab({
       }
       setMensaje(`Datos actualizados: ${hechas} registro(s).`);
     } catch (err) {
-      setError(`${getHttpErrorMessage(err, "No se pudo cambiar el estado.")} Se procesaron ${hechas} de ${elegiblesCierre.length} registro(s).`);
+      fallo = `${getHttpErrorMessage(err, "No se pudo cambiar el estado.")} Se procesaron ${hechas} de ${elegiblesCierre.length} registro(s).`;
     } finally {
       setSeleccion([]);
       setGuardando(false);
       await buscar();
+      if (fallo) setError(fallo);
     }
   };
 
@@ -352,6 +355,7 @@ export default function CampoTab({
     setGuardando(true);
     if (cambioEstado) {
       // Página Cierre: cambia estado + stock + kardex; si la cantidad conforme es menor, la diferencia queda en una línea nueva (17).
+      let fallo = "";
       try {
         await cambiarEstadoCierre({
           nroSolicitud: fila.nroSolicitud,
@@ -370,9 +374,10 @@ export default function CampoTab({
         await buscar();
       } catch (err) {
         actualizar(fila.clave, { estadoNuevo: null });
-        setError(getHttpErrorMessage(err, "No se pudo cambiar el estado."));
+        fallo = getHttpErrorMessage(err, "No se pudo cambiar el estado.");
       } finally {
         setGuardando(false);
+        if (fallo) setError(fallo);
       }
       return;
     }

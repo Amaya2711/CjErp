@@ -559,6 +559,8 @@ namespace CjERP.Infrastructure.Services
                     commandTimeout: 120));
         }
 
+        private const int EstadoAnalisis = 13;
+
         public async Task<PlanillaCambiarEstadoManualResultDto> CambiarEstadoManualAsync(
             int correlativo,
             PlanillaCambiarEstadoManualRequestDto request,
@@ -586,13 +588,17 @@ namespace CjERP.Infrastructure.Services
 
             await using var connection = _sqlCommandFactory.CreateConnection();
 
-            // Permiso: Constante PERMISO_ESTADO, ValorIni = código de empleado.
-            var permitidos = await ListarConstanteCampoAsync(connection, "PERMISO_ESTADO", cancellationToken);
-            var autorizado = permitidos.Any(fila =>
-                string.Equals(ValorConstante(fila, "ValorIni"), codEmpleado.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase));
-            if (!autorizado)
+            // Permiso: Constante PERMISO_ESTADO, ValorIni = código de empleado. El estado 13 (ANALISIS), al que se
+            // llega con el botón "Análisis" de las bandejas de pagos_v2, no lo exige (el SP solo lo admite desde 0, 6 o 10).
+            if (request.NuevoEstado != EstadoAnalisis)
             {
-                throw new InvalidOperationException("No tiene permiso para cambiar el estado de los recibos.");
+                var permitidos = await ListarConstanteCampoAsync(connection, "PERMISO_ESTADO", cancellationToken);
+                var autorizado = permitidos.Any(fila =>
+                    string.Equals(ValorConstante(fila, "ValorIni"), codEmpleado.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase));
+                if (!autorizado)
+                {
+                    throw new InvalidOperationException("No tiene permiso para cambiar el estado de los recibos.");
+                }
             }
 
             // El estado destino debe existir en Constante 'estado' (Correlativo = código del estado).

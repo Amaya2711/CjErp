@@ -75,6 +75,12 @@ BEGIN
             THROW 50013, 'El registro ya se encuentra en ese estado.', 1;
         END;
 
+        /* Estado 13 (ANALISIS, boton "Analisis" de pagos_v2): solo se alcanza desde Aprobar (0), Re-aprobar (6) u Hormiga (10). */
+        IF @NuevoEstado = 13 AND ISNULL(@EstadoAnterior, -1) NOT IN (0, 6, 10)
+        BEGIN
+            THROW 50015, 'Solo se puede pasar a ANALISIS un registro en Aprobar, Re-aprobar u Hormiga.', 1;
+        END;
+
         UPDATE dbo.Planilla
         SET Estado = @NuevoEstado
         WHERE Correlativo = @Correlativo

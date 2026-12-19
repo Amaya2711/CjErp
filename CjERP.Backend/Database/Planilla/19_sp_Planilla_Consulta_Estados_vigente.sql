@@ -294,7 +294,7 @@ BEGIN
         a.IdProyecto, a.IdResponsable, a.IdSite, a.CorreSite, a.Usuario, a.Ot, a.IdCliente, a.IdBien,
         a.IdComprobante, a.IdTipoPago, a.IdRendicion, a.HoraCreacion, a.Responsable, a.IdTipoDoc, a.Fila,
         a.IdTransferencia, a.Tipo_Trabajo, a.IdOc, a.MontoRetencion, a.TotalPagar, a.IdTarea, a.imgFactura,
-        a.idprovisional, a.serie, a.NroOperacion, a.Observacion, a.IdBanco, a.FechaReaprobador, a.FechaPagoCre, a.FecEmision,
+        a.idprovisional, a.serie, a.NroOperacion, a.Observacion, a.IdBanco, a.FechaReaprobador, a.FechaPagoCre, a.FecEmision, a.IdRegularizar,
         a.Cuenta AS CuentaPlanilla,
         -- OT del recibo normalizada; sin OT (vacia, 0 o NULL) los totales se toman del sitio.
         CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(CONVERT(VARCHAR(50), a.OT), '')))) IN ('', '0', 'NULL') THEN '' ELSE LTRIM(RTRIM(CONVERT(VARCHAR(50), a.OT))) END AS OtNorm,
@@ -505,6 +505,7 @@ BEGIN
         a.serie,
         a.NroOperacion,
         a.FechaReaprobador,
+        a.IdRegularizar,
         -- Fecha de vencimiento: Planilla.FechaPagoCre se guarda como texto MM/dd/yyyy (estilo 101); se devuelve
         -- en ISO (yyyy-MM-dd) para que el front no confunda dia y mes. Si el texto no es una fecha valida se
         -- devuelve tal cual.
@@ -875,7 +876,7 @@ BEGIN
         SubtotalOriginal, IgvOriginal, TotalOriginal, SumaEmp, SumaEmpSolesNativo, SumaEmpUsdNativo,
         SumaEmpEurNativo, SumaEmpDopNativo, SumaEmpCopNativo, CantRecibosEmp,
         IdGestor, IdSolicitanteCj, IdGestorCj, IdValidadorCj, FechaReaprobador,
-        TotalOcFila, PagadoOcFila, FechaPagoCre, FecEmision
+        TotalOcFila, PagadoOcFila, FechaPagoCre, FecEmision, IdRegularizar
     FROM #R
     ORDER BY Corre DESC;
 END;
