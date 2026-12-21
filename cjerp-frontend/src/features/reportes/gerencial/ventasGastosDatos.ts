@@ -13,8 +13,8 @@ export type BarraConcentracion = { cliente: string; venta: number; participacion
 export type CostoCliente = { clave: string; nroDocumento: string; nombreCliente: string; costo: number; conVenta: boolean };
 export type BarraCostoCliente = { clave: string; etiqueta: string; nroDocumento: string; costo: number; conVenta: boolean | null };
 export type RentabilidadClienteDato = { clave: string; nroDocumento: string; nombreCliente: string; ventas: number; costos: number; utilidad: number; margen: number | null };
-export type RentabilidadMesDato = { periodo: string; ventas: number; costos: number };
-export type PuntoMensual = { mes: string; periodo: string; ventas: number; costos: number; utilidad: number; margen: number | null; parcial: boolean };
+export type RentabilidadMesDato = { periodo: string; ventas: number; costos: number; /** Compras SIRE en soles (opcional). */ compras?: number };
+export type PuntoMensual = { mes: string; periodo: string; ventas: number; costos: number; compras: number; utilidad: number; margen: number | null; parcial: boolean };
 export type GastoMonedaDato = { periodo: string; moneda: string; monto: number; montoPen: number };
 export type FilaMoneda = { moneda: string; original: number; soles: number; porcentaje: number };
 
@@ -76,21 +76,27 @@ export function construirRentabilidadCliente(filas: RentabilidadClienteDato[]): 
       .sort((a, b) => b.utilidad - a.utilidad);
 }
 
-export function construirPuntosMensuales(anio: number, datos: RentabilidadMesDato[]): PuntoMensual[] {
+// restarCompras: la utilidad y el margen descuentan también las compras SIRE (por defecto no: comportamiento original).
+export function construirPuntosMensuales(anio: number, datos: RentabilidadMesDato[], restarCompras = false): PuntoMensual[] {
   const hoy = new Date();
   const periodoActual = `${hoy.getFullYear()}${String(hoy.getMonth() + 1).padStart(2, "0")}`;
   return [...datos]
     .filter((d) => d.periodo.startsWith(String(anio)))
     .sort((a, b) => a.periodo.localeCompare(b.periodo))
-    .map((d) => ({
-      mes: MESES[Number(d.periodo.slice(4)) - 1] ?? d.periodo,
-      periodo: d.periodo,
-      ventas: d.ventas,
-      costos: d.costos,
-      utilidad: d.ventas - d.costos,
-      margen: d.ventas > 0 ? ((d.ventas - d.costos) / d.ventas) * 100 : null,
-      parcial: d.periodo === periodoActual,
-    }));
+    .map((d) => {
+      const compras = d.compras ?? 0;
+      const utilidad = d.ventas - d.costos - (restarCompras ? compras : 0);
+      return {
+        mes: MESES[Number(d.periodo.slice(4)) - 1] ?? d.periodo,
+        periodo: d.periodo,
+        ventas: d.ventas,
+        costos: d.costos,
+        compras,
+        utilidad,
+        margen: d.ventas > 0 ? (utilidad / d.ventas) * 100 : null,
+        parcial: d.periodo === periodoActual,
+      };
+    });
 }
 
 export function construirGastoPorMoneda(anio: number, gastos: GastoMonedaDato[]): FilaMoneda[] {

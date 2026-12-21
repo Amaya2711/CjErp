@@ -111,7 +111,8 @@ public sealed class VentasSunatService : IVentasSunatService
             throw new InvalidOperationException("El anio debe tener formato AAAA.");
         }
 
-        // Importes convertidos a soles con el TipoCambio de cada comprobante (Moneda <> PEN).
+        // Notas de crédito (TipoCp 07) siempre restan: se fuerzan a negativo aunque el SIRE las entregue en positivo (las notas de débito 08 suman).
+        // Importes TAL COMO vienen del SIRE: la propuesta RVIE ya los trae en soles aunque Moneda sea USD (p. ej. 3,358.00 con TC 3.358 = US$ 1,000). NO se multiplican otra vez por TipoCambio.
         // Ventas del reporte Ventas vs Gastos: salen de dbo.CxcDocumentos (propuesta RVIE que descarga el job SIRE diario),
         // ya no de dbo.VentasSunat (carga manual de Excel). Se devuelven con las mismas columnas que sp_VentasSunat_ListarAnio.
         // Empresa = Constante EMPRESA_cj por RUC emisor (misma regla del resumen de ventas de rptsunat); IdCliente/NombreCliente = dbo.Cliente por NroDocumento.
@@ -119,16 +120,13 @@ public sealed class VentasSunatService : IVentasSunatService
 SELECT d.IdDocumento AS IdVentaSunat,
        d.RucEmisor, d.RazonSocialEmisor, d.Periodo, d.CarSunat, d.FechaEmision, d.FechaVencimiento AS FechaVcto,
        d.TipoCp, d.SerieCp AS Serie, d.NroCp, d.NroFinalRango AS NroFinal, d.TipoDocIdentidad, d.NroDocIdentidad,
-       d.RazonSocialCliente AS RazonSocial, ROUND(d.ValorFacturadoExportacion * f.Factor, 2) AS ValorFacturadoExportacion, ROUND(d.BiGravada * f.Factor, 2) AS BiGravada, ROUND(d.DsctoBi * f.Factor, 2) AS DsctoBi, ROUND(d.Igv * f.Factor, 2) AS Igv, ROUND(d.DsctoIgv * f.Factor, 2) AS DsctoIgv,
-       ROUND(d.MtoExonerado * f.Factor, 2) AS MtoExonerado, ROUND(d.MtoInafecto * f.Factor, 2) AS MtoInafecto, ROUND(d.Isc * f.Factor, 2) AS Isc, ROUND(d.BiGravIvap * f.Factor, 2) AS BiGravIvap, ROUND(d.Ivap * f.Factor, 2) AS Ivap, ROUND(d.Icbper * f.Factor, 2) AS Icbper, ROUND(d.OtrosTributos * f.Factor, 2) AS OtrosTributos, ROUND(d.TotalCp * f.Factor, 2) AS TotalCp,
+       d.RazonSocialCliente AS RazonSocial, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.ValorFacturadoExportacion) ELSE d.ValorFacturadoExportacion END, 2) AS ValorFacturadoExportacion, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.BiGravada) ELSE d.BiGravada END, 2) AS BiGravada, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.DsctoBi) ELSE d.DsctoBi END, 2) AS DsctoBi, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.Igv) ELSE d.Igv END, 2) AS Igv, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.DsctoIgv) ELSE d.DsctoIgv END, 2) AS DsctoIgv,
+       ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.MtoExonerado) ELSE d.MtoExonerado END, 2) AS MtoExonerado, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.MtoInafecto) ELSE d.MtoInafecto END, 2) AS MtoInafecto, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.Isc) ELSE d.Isc END, 2) AS Isc, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.BiGravIvap) ELSE d.BiGravIvap END, 2) AS BiGravIvap, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.Ivap) ELSE d.Ivap END, 2) AS Ivap, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.Icbper) ELSE d.Icbper END, 2) AS Icbper, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.OtrosTributos) ELSE d.OtrosTributos END, 2) AS OtrosTributos, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.TotalCp) ELSE d.TotalCp END, 2) AS TotalCp,
        d.Moneda, d.TipoCambio, d.FechaEmisionDocModificado AS FecEmisionDocMod, d.TipoCpModificado AS TipoCpMod,
        d.SerieCpModificado AS SerieCpMod, d.NroCpModificado AS NroCpMod, d.IdProyectoOperadores, d.TipoNota,
-       d.EstadoComprobante AS EstComp, ROUND(d.ValorFobEmbarcado * f.Factor, 2) AS ValorFobEmbarcado, ROUND(d.ValorOpGratuitas * f.Factor, 2) AS ValorOpGratuitas, d.TipoOperacion, d.DamCp, d.Clu,
+       d.EstadoComprobante AS EstComp, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.ValorFobEmbarcado) ELSE d.ValorFobEmbarcado END, 2) AS ValorFobEmbarcado, ROUND(CASE WHEN d.TipoCp = '07' THEN -ABS(d.ValorOpGratuitas) ELSE d.ValorOpGratuitas END, 2) AS ValorOpGratuitas, d.TipoOperacion, d.DamCp, d.Clu,
        CAST(NULL AS INT) AS IdEmpresa, cli.IdCliente, emp.Empresa, cli.NombreCliente
 FROM dbo.CxcDocumentos d
--- Factor a soles por movimiento: PEN = 1; otra moneda = TipoCambio del propio comprobante (si falta o es 0 queda en 1 y se informa en TipoCambio).
-CROSS APPLY (SELECT CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(d.Moneda, 'PEN')))) IN ('PEN', '') THEN CAST(1 AS DECIMAL(18,6))
-                         WHEN d.TipoCambio > 0 THEN CAST(d.TipoCambio AS DECIMAL(18,6)) ELSE CAST(1 AS DECIMAL(18,6)) END AS Factor) f
 OUTER APPLY (SELECT TOP (1) c.IdCliente, c.NombreCliente FROM dbo.Cliente c
               WHERE LTRIM(RTRIM(c.NroDocumento)) = LTRIM(RTRIM(d.NroDocIdentidad)) ORDER BY c.IdCliente) cli
 OUTER APPLY (SELECT COALESCE(

@@ -10,14 +10,16 @@ export const afectoDe = (r: VentasSunatRegistroDto) => num(r.biGravada) - Math.a
 export const inafectoDe = (r: VentasSunatRegistroDto) => num(r.mtoInafecto);
 export const igvDe = (r: VentasSunatRegistroDto) => num(r.igv) - Math.abs(num(r.dsctoIgv));
 
-/** Importe de la venta = afecto (+ inafecto) (+ IGV), según las opciones elegidas. Ya viene en soles. */
+/**
+ * Importe de la venta, ya en soles (el RVIE lo trae así aunque Moneda sea USD): con IGV = total del comprobante; sin IGV = total menos IGV.
+ * Misma definición que «Total menos IGV» de rptsunat (incluye inafecto/exonerado y el residuo «Otros»).
+ */
 export function importeVenta(r: VentasSunatRegistroDto, o: OpcionesImporte): number {
-  return afectoDe(r) + (o.incluirInafecto ? inafectoDe(r) : 0) + (o.incluirIgv ? igvDe(r) : 0);
+  return num(r.totalCp) - (o.incluirIgv ? 0 : num(r.igv));
 }
 
 export function etiquetaImporte(o: OpcionesImporte): string {
-  if (!o.incluirIgv) return "inafecto (solo afecto)";
-  return `con IGV (afecto${o.incluirInafecto ? " + inafecto" : ""} + IGV)`;
+  return o.incluirIgv ? "con IGV (total del comprobante)" : "sin IGV (total menos IGV)";
 }
 
 /** Cliente de la venta: el de la tabla Cliente y, si no hay, la razón social del comprobante. */

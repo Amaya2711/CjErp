@@ -117,6 +117,7 @@ const Dashboard3Page = lazy(() => import("../../features/reportes/gerencial/dash
 const BacklogPage = lazy(() => import("../../features/reportes/gerencial/backlog"));
 const VentasSunatPage = lazy(() => import("../../features/reportes/gerencial/ventassunat"));
 const VentasGastosPage = lazy(() => import("../../features/reportes/gerencial/ventasgastos"));
+const VentasGastosV2Page = lazy(() => import("../../features/reportes/gerencial/ventasgastos_v2"));
 const IngresosEgresosPage = lazy(() => import("../../features/reportes/gerencial/ingresosegresos"));
 const AnalisisPage = lazy(() => import("../../features/reportes/gerencial/analisis"));
 const AnalisisProyectoPage = lazy(() => import("../../features/reportes/gerencial/analisisproyecto"));
@@ -288,6 +289,7 @@ export default function AppRouter() {
             <Route path="/reportes/gerencial/ventassunat" element={<VentasSunatPage />} />
             <Route path="/reportes/ventassunat" element={<VentasSunatPage />} />
             <Route path="/reportes/gerencial/ventasgastos" element={<VentasGastosPage />} />
+            <Route path="/reportes/gerencial/ventasgastos_v2" element={<VentasGastosV2Page />} />
             <Route path="/reportes/ventasgastos" element={<VentasGastosPage />} />
             <Route path="/reportes/gerencial/responsable" element={<ReporteResponsablePage />} />
             <Route path="/reportes/gerencial/ingresosegresos" element={<IngresosEgresosPage />} />

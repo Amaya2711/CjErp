@@ -8,8 +8,9 @@ import { getHttpErrorMessage } from "../../../utils/httpError";
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"];
 const MESES_CORTO = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
 
-const SIMBOLO: Record<string, string> = { PEN: "S/", USD: "US$", EUR: "€" };
-const simbolo = (moneda: string) => SIMBOLO[moneda] ?? moneda;
+// Los importes del RVIE ya vienen en SOLES aunque la moneda de origen sea USD/EUR: se muestran tal cual (sin multiplicar por el tipo de cambio) y con S/.
+// La moneda solo agrupa/identifica el origen del comprobante.
+const simbolo = (_moneda: string) => "S/";
 const money = (n: number) => n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const TODAS = "TODOS"; // opción del filtro Moneda: muestra todas las monedas, siempre por separado (nunca sumadas)
@@ -18,7 +19,7 @@ const COLORES_MONEDA = ["#1f6f8b", "#e08a1e", "#5b8c3a", "#8a4fa3", "#c0392b", "
 type IgvModo = "ambos" | "con" | "sin"; // filtro de valores: con IGV, sin IGV o ambos (por defecto)
 
 type FilaMes = { clave: string; moneda?: string; mes: string; totalSinIgv: number; comprobantes: number; afecto: number; inafecto: number; igv: number; otros: number; total: number };
-type FilaDoc = SunatDocumentoDetalle & { mes: string; totalSinIgv: number };
+type FilaDoc = SunatDocumentoDetalle & { mes: string; totalSinIgv: number; totalOrigen: number | null; totalOrigenSinIgv: number | null };
 type FilaCliente = FilaMes & { ruc: string; cliente: string; participacion: number };
 
 const sumar = <T extends { comprobantes: number; afecto: number; inafecto: number; igv: number; otros: number; total: number }>(filas: T[]) =>
@@ -35,6 +36,14 @@ const sumar = <T extends { comprobantes: number; afecto: number; inafecto: numbe
   );
 
 /** Columnas IGV y totales según el filtro: ambos (por defecto) = Total con IGV y Total sin IGV; con = solo con IGV; sin = solo sin IGV (sin la columna IGV). */
+/** Valor en la moneda de origen (USD, EUR…) = importe en soles / tipo de cambio del registro. Solo informativo; vacío para PEN o sin tipo de cambio. */
+const origen = (d: { moneda?: string; tipoCambio?: number; total: number; igv: number }) => {
+  const m = (d.moneda ?? "").trim().toUpperCase();
+  const tc = d.tipoCambio ?? 0;
+  const aplica = m !== "" && m !== "PEN" && tc > 0;
+  return { totalOrigen: aplica ? d.total / tc : null, totalOrigenSinIgv: aplica ? (d.total - d.igv) / tc : null };
+};
+
 const colsIgv = (modo: IgvModo, ancho = 130) => [
   ...(modo === "sin" ? [] : [montoCol("igv", "IGV", ancho - 20)]),
 ];
@@ -177,7 +186,7 @@ export default function SunatVentasResumen() {
     () =>
       docs
         .filter((d) => (mesesSel.length === 0 || mesesSel.includes(d.periodo ?? "")) && (!empresa || (d.empresa || "SIN CLASIFICAR") === empresa))
-        .map((d) => ({ ...d, mes: MESES[Number((d.periodo ?? "").slice(4)) - 1] ?? "", totalSinIgv: d.total - d.igv })),
+        .map((d) => ({ ...d, mes: MESES[Number((d.periodo ?? "").slice(4)) - 1] ?? "", totalSinIgv: d.total - d.igv, ...origen(d) })),
     [docs, mesesSel, empresa],
   );
 
@@ -290,6 +299,8 @@ export default function SunatVentasResumen() {
       ...colsIgv(igvModo, 130),
       montoCol("otros", "Otros", 100),
       ...colsTotal(igvModo, 130),
+      montoCol(igvModo === "sin" ? "totalOrigenSinIgv" : "totalOrigen", "Total en moneda origen", 150),
+      { dataField: "tipoCambio", caption: "T.C. registro", dataType: "number" as const, format: { type: "fixedPoint" as const, precision: 3 }, width: 100, alignment: "right" as const },
       { dataField: "estadoComprobante", caption: "Est.", width: 60 },
       { dataField: "carSunat", caption: "CAR SUNAT", width: 230 },
     ],
@@ -402,7 +413,7 @@ export default function SunatVentasResumen() {
           </button>
         </div>
         <p style={styles.hint}>
-          Ventas del RVIE cargadas en el sistema (propuesta de SUNAT). Cada moneda se muestra por separado: no se convierte ni se suma entre monedas.
+          Ventas del RVIE cargadas en el sistema (propuesta de SUNAT). Los importes del RVIE ya vienen en soles: se muestran tal cual por moneda de origen y el TOTAL en soles suma todas las monedas (sin multiplicar por el tipo de cambio).
           Afecto = base gravada · Inafecto = inafecto + exonerado · Otros = exportación, ISC y demás hasta completar el total.
           {data?.ultimaCarga ? ` Última carga: ${new Date(data.ultimaCarga).toLocaleString("es-PE")}.` : ""}
         </p>
@@ -439,6 +450,27 @@ export default function SunatVentasResumen() {
                 ),
               ];
             })}
+            {totalesPorMoneda.length > 1 && (() => {
+              // Todos los importes del RVIE ya están en soles: el total combinado es la simple suma de las monedas de origen.
+              const g = totalesPorMoneda.reduce((acc, t) => ({ total: acc.total + t.total, igv: acc.igv + t.igv, n: acc.n + t.comprobantes }), { total: 0, igv: 0, n: 0 });
+              const periodoTxt = mesesSel.length ? `${textoMeses} ${anio}` : String(anio);
+              return [
+                igvModo !== "sin" && (
+                  <div key="tot-con" style={{ ...styles.kpi, ...styles.kpiConIgv }}>
+                    <div style={styles.kpiTitulo}>Ventas {periodoTxt} · TOTAL en soles{igvModo === "ambos" ? " · con IGV" : ""}</div>
+                    <div style={styles.kpiValor}>S/ {money(g.total)}</div>
+                    <div style={styles.kpiDetalle}>IGV S/ {money(g.igv)} · {g.n.toLocaleString("es-PE")} comprobantes · suma de todas las monedas</div>
+                  </div>
+                ),
+                igvModo !== "con" && (
+                  <div key="tot-sin" style={{ ...styles.kpi, ...styles.kpiSinIgv }}>
+                    <div style={styles.kpiTitulo}>Ventas {periodoTxt} · TOTAL en soles{igvModo === "ambos" ? " · sin IGV" : ""}</div>
+                    <div style={styles.kpiValor}>S/ {money(g.total - g.igv)}</div>
+                    <div style={styles.kpiDetalle}>Total menos IGV · {g.n.toLocaleString("es-PE")} comprobantes · suma de todas las monedas</div>
+                  </div>
+                ),
+              ];
+            })()}
             {mesesSel.length !== 1 && mesTop && mesTop.total > 0 && (
               <div style={styles.kpi}>
                 <div style={styles.kpiTitulo}>Mes más alto · {moneda}</div>
