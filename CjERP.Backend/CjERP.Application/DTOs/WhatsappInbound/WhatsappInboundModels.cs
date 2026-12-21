@@ -27,6 +27,16 @@ public sealed class MetaWhatsAppSettings
     /// <summary>Plantilla aprobada (solo texto, 11 variables de cuerpo) del aviso de pago realizado. Vacio = no se envia el aviso.</summary>
     public string PagoTemplateName { get; set; } = "pago_realizado";
     public string PagoTemplateLanguage { get; set; } = "es_PE";
+    /// <summary>
+    /// Resumen diario de pagos por solicitante. false (por defecto) = se avisa cada recibo al pagarse (comportamiento anterior).
+    /// true = solo se avisa al instante el recibo con TotalPagar &gt;= Constante 'monto_envio wsp'; el resto va en el resumen del dia anterior.
+    /// </summary>
+    public bool PagoResumenActivo { get; set; }
+    /// <summary>Plantilla aprobada (solo texto, 6 variables de cuerpo) del resumen diario.</summary>
+    public string PagoResumenTemplateName { get; set; } = "pagos_resumen_dia";
+    public string PagoResumenTemplateLanguage { get; set; } = "es_PE";
+    /// <summary>Hora (Lima, HH:mm) a la que se envia el resumen del dia anterior.</summary>
+    public string PagoResumenHora { get; set; } = "08:00";
 
     public bool HasConfiguredAccessToken() =>
         !string.IsNullOrWhiteSpace(AccessToken) &&

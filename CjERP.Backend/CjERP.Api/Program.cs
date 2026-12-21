@@ -349,6 +349,7 @@ builder.Services.AddHttpClient<IMetaWhatsAppService, MetaWhatsAppService>(client
 });
 builder.Services.AddScoped<IPagoWhatsappAvisoService, PagoWhatsappAvisoService>();
 builder.Services.AddScoped<CjERP.Api.Jobs.PagoWhatsappAvisoJob>();
+builder.Services.AddScoped<CjERP.Api.Jobs.PagoWhatsappResumenJob>();
 builder.Services.AddSingleton<IReporteWhatsappRuntimeMonitor, ReporteWhatsappRuntimeMonitor>();
 // Fase 1.2 (docs/AI_COPILOT_IMPLEMENTATION_PLAN.md): IaChatService ya no habla HTTP directamente
 // con OpenAI/Anthropic; delega en estos dos providers y en el planner de GASTOS. Cada provider
@@ -613,6 +614,29 @@ app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
     catch (Exception ex)
     {
         app.Logger.LogWarning(ex, "No se pudo programar el job SIRE de SUNAT (SUNAT_SIRE_VENTAS).");
+    }
+    try
+    {
+        // Resumen diario de pagos por WhatsApp: solo se programa con MetaWhatsAppSettings:PagoResumenActivo = true (hora de Lima).
+        var metaWsp = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<MetaWhatsAppSettings>>().Value;
+        if (metaWsp.PagoResumenActivo)
+        {
+            if (!TimeSpan.TryParse(metaWsp.PagoResumenHora, System.Globalization.CultureInfo.InvariantCulture, out var horaResumen))
+                horaResumen = new TimeSpan(8, 0, 0);
+            RecurringJob.AddOrUpdate<PagoWhatsappResumenJob>(
+                PagoWhatsappResumenJob.JobId,
+                job => job.EjecutarAsync(),
+                Cron.Daily(horaResumen.Hours, horaResumen.Minutes),
+                new RecurringJobOptions { TimeZone = AsistenciaSharePointTimeZone.Resolve() });
+        }
+        else
+        {
+            RecurringJob.RemoveIfExists(PagoWhatsappResumenJob.JobId);
+        }
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "No se pudo programar el resumen diario de pagos por WhatsApp ({JobId}).", PagoWhatsappResumenJob.JobId);
     }
     try
     {
