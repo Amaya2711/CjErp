@@ -111,9 +111,38 @@ public sealed class VentasSunatService : IVentasSunatService
             throw new InvalidOperationException("El anio debe tener formato AAAA.");
         }
 
+        // Importes convertidos a soles con el TipoCambio de cada comprobante (Moneda <> PEN).
+        // Ventas del reporte Ventas vs Gastos: salen de dbo.CxcDocumentos (propuesta RVIE que descarga el job SIRE diario),
+        // ya no de dbo.VentasSunat (carga manual de Excel). Se devuelven con las mismas columnas que sp_VentasSunat_ListarAnio.
+        // Empresa = Constante EMPRESA_cj por RUC emisor (misma regla del resumen de ventas de rptsunat); IdCliente/NombreCliente = dbo.Cliente por NroDocumento.
+        const string sql = @"
+SELECT d.IdDocumento AS IdVentaSunat,
+       d.RucEmisor, d.RazonSocialEmisor, d.Periodo, d.CarSunat, d.FechaEmision, d.FechaVencimiento AS FechaVcto,
+       d.TipoCp, d.SerieCp AS Serie, d.NroCp, d.NroFinalRango AS NroFinal, d.TipoDocIdentidad, d.NroDocIdentidad,
+       d.RazonSocialCliente AS RazonSocial, ROUND(d.ValorFacturadoExportacion * f.Factor, 2) AS ValorFacturadoExportacion, ROUND(d.BiGravada * f.Factor, 2) AS BiGravada, ROUND(d.DsctoBi * f.Factor, 2) AS DsctoBi, ROUND(d.Igv * f.Factor, 2) AS Igv, ROUND(d.DsctoIgv * f.Factor, 2) AS DsctoIgv,
+       ROUND(d.MtoExonerado * f.Factor, 2) AS MtoExonerado, ROUND(d.MtoInafecto * f.Factor, 2) AS MtoInafecto, ROUND(d.Isc * f.Factor, 2) AS Isc, ROUND(d.BiGravIvap * f.Factor, 2) AS BiGravIvap, ROUND(d.Ivap * f.Factor, 2) AS Ivap, ROUND(d.Icbper * f.Factor, 2) AS Icbper, ROUND(d.OtrosTributos * f.Factor, 2) AS OtrosTributos, ROUND(d.TotalCp * f.Factor, 2) AS TotalCp,
+       d.Moneda, d.TipoCambio, d.FechaEmisionDocModificado AS FecEmisionDocMod, d.TipoCpModificado AS TipoCpMod,
+       d.SerieCpModificado AS SerieCpMod, d.NroCpModificado AS NroCpMod, d.IdProyectoOperadores, d.TipoNota,
+       d.EstadoComprobante AS EstComp, ROUND(d.ValorFobEmbarcado * f.Factor, 2) AS ValorFobEmbarcado, ROUND(d.ValorOpGratuitas * f.Factor, 2) AS ValorOpGratuitas, d.TipoOperacion, d.DamCp, d.Clu,
+       CAST(NULL AS INT) AS IdEmpresa, cli.IdCliente, emp.Empresa, cli.NombreCliente
+FROM dbo.CxcDocumentos d
+-- Factor a soles por movimiento: PEN = 1; otra moneda = TipoCambio del propio comprobante (si falta o es 0 queda en 1 y se informa en TipoCambio).
+CROSS APPLY (SELECT CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(d.Moneda, 'PEN')))) IN ('PEN', '') THEN CAST(1 AS DECIMAL(18,6))
+                         WHEN d.TipoCambio > 0 THEN CAST(d.TipoCambio AS DECIMAL(18,6)) ELSE CAST(1 AS DECIMAL(18,6)) END AS Factor) f
+OUTER APPLY (SELECT TOP (1) c.IdCliente, c.NombreCliente FROM dbo.Cliente c
+              WHERE LTRIM(RTRIM(c.NroDocumento)) = LTRIM(RTRIM(d.NroDocIdentidad)) ORDER BY c.IdCliente) cli
+OUTER APPLY (SELECT COALESCE(
+        (SELECT TOP (1) NULLIF(LTRIM(RTRIM(k.ValorIni)), '') FROM dbo.Constante k
+          WHERE k.Campo = 'EMPRESA_cj' AND LTRIM(RTRIM(k.Adicional)) = LTRIM(RTRIM(d.RucEmisor)) ORDER BY k.Correlativo),
+        (SELECT TOP (1) NULLIF(LTRIM(RTRIM(x.RazonSocialEmisor)), '') FROM dbo.CxcDocumentos x
+          WHERE x.RucEmisor = d.RucEmisor AND NULLIF(LTRIM(RTRIM(x.RazonSocialEmisor)), '') IS NOT NULL ORDER BY x.FechaCarga DESC, x.IdDocumento DESC),
+        LTRIM(RTRIM(d.RucEmisor))) AS Empresa) emp
+WHERE d.IdActivo = 1 AND d.Periodo LIKE @Prefijo
+ORDER BY d.Periodo, d.IdDocumento;";
+
         await using var connection = _sql.CreateConnection();
         var registros = await connection.QueryAsync<VentasSunatRegistroDto>(
-            _sql.Create("dbo.sp_VentasSunat_ListarAnio", new { Anio = anio }, CommandType.StoredProcedure, cancellationToken, commandTimeout: 120));
+            _sql.Create(sql, new { Prefijo = anio + "%" }, CommandType.Text, cancellationToken, commandTimeout: 120));
         return registros.ToList();
     }
 
