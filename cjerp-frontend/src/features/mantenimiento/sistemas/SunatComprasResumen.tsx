@@ -4,6 +4,7 @@ import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 import { sunatSireService, type CxpDocumentoDetalle, type CxpResumen } from "../../../api/sunatSireService";
 import { getHttpErrorMessage } from "../../../utils/httpError";
+import SunatComprasDashboard from "./SunatComprasDashboard";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"];
 const MESES_CORTO = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
@@ -67,7 +68,7 @@ export default function SunatComprasResumen() {
   const [mesesSel, setMesesSel] = useState<string[]>([]); // yyyyMM elegidos; vacío = todo el año
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  type Vista = "compras" | "proveedores" | "consolidado";
+  type Vista = "compras" | "proveedores" | "consolidado" | "dashboard";
   const [vista, setVista] = useState<Vista>("compras");
 
   const cargar = useCallback(async (year: number) => {
@@ -173,7 +174,7 @@ export default function SunatComprasResumen() {
   const [docsLoading, setDocsLoading] = useState(false);
   const [docsError, setDocsError] = useState("");
   useEffect(() => {
-    if (vista !== "consolidado" || !data) return;
+    if ((vista !== "consolidado" && vista !== "dashboard") || !data) return;
     const periodos = Array.from(new Set(data.meses.map((m) => m.periodo))).sort();
     let vigente = true;
     setDocsLoading(true);
@@ -420,7 +421,7 @@ export default function SunatComprasResumen() {
           </div>
 
           <div role="tablist" style={styles.subtabs}>
-            {([["compras", "Compras"], ["proveedores", "Resumen por proveedor"], ["consolidado", `Consolidado de compras ${anio}`]] as const).map(([k, t]) => (
+            {([["compras", "Compras"], ["proveedores", "Resumen por proveedor"], ["consolidado", `Consolidado de compras ${anio}`], ["dashboard", "Dashboard"]] as const).map(([k, t]) => (
               <button key={k} type="button" role="tab" aria-selected={vista === k} onClick={() => setVista(k)} style={vista === k ? styles.subtabActiva : styles.subtab}>
                 {t}
               </button>
@@ -475,6 +476,16 @@ export default function SunatComprasResumen() {
                 noDataText="Sin proveedores."
               />
             </section>
+          )}
+
+          {vista === "dashboard" && (
+            <SunatComprasDashboard
+              docs={docs.filter((d) => !empresa || (d.empresa || "SIN CLASIFICAR") === empresa)}
+              anio={anio}
+              loading={docsLoading}
+              error={docsError}
+              igvModo={igvModo}
+            />
           )}
 
           {vista === "consolidado" && (

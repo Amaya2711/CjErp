@@ -4,6 +4,7 @@ import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 import { sunatSireService, type SunatDocumentoDetalle, type SunatVentasResumen } from "../../../api/sunatSireService";
 import { getHttpErrorMessage } from "../../../utils/httpError";
+import SunatVentasDashboard from "./SunatVentasDashboard";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"];
 const MESES_CORTO = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
@@ -151,7 +152,7 @@ export default function SunatVentasResumen() {
     [monedasSel, filasMes, data, anio, igvModo],
   );
 
-  type Vista = "ventas" | "clientes" | "consolidado";
+  type Vista = "ventas" | "clientes" | "consolidado" | "dashboard";
   const [vista, setVista] = useState<Vista>("ventas");
 
   const [docs, setDocs] = useState<SunatDocumentoDetalle[]>([]);
@@ -164,7 +165,7 @@ export default function SunatVentasResumen() {
 
   // Consolidado del año: se piden los comprobantes de cada periodo con datos (mismo endpoint documentos-periodo).
   useEffect(() => {
-    if (vista !== "consolidado" || !data) return;
+    if ((vista !== "consolidado" && vista !== "dashboard") || !data) return;
     const periodos = Array.from(new Set(data.meses.map((m) => m.periodo))).sort();
     let vigente = true;
     setDocsLoading(true);
@@ -481,7 +482,7 @@ export default function SunatVentasResumen() {
           </div>
 
           <div role="tablist" style={styles.subtabs}>
-            {([["ventas", "Ventas"], ["clientes", "Resumen por cliente"], ["consolidado", `Consolidado de ventas ${anio}`]] as const).map(([k, t]) => (
+            {([["ventas", "Ventas"], ["clientes", "Resumen por cliente"], ["consolidado", `Consolidado de ventas ${anio}`], ["dashboard", "Dashboard"]] as const).map(([k, t]) => (
               <button key={k} type="button" role="tab" aria-selected={vista === k} onClick={() => setVista(k)} style={vista === k ? styles.subtabActiva : styles.subtab}>
                 {t}
               </button>
@@ -536,6 +537,16 @@ export default function SunatVentasResumen() {
               noDataText="Sin clientes."
             />
           </section>
+          )}
+
+          {vista === "dashboard" && (
+            <SunatVentasDashboard
+              docs={docs.filter((d) => !empresa || (d.empresa || "SIN CLASIFICAR") === empresa)}
+              anio={anio}
+              loading={docsLoading}
+              error={docsError}
+              igvModo={igvModo}
+            />
           )}
 
           {vista === "consolidado" && (

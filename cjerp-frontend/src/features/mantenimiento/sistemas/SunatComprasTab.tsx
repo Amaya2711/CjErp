@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import DataGridPro from "../../../components/datagrid/DataGridPro";
 import SunatComprasResumen from "./SunatComprasResumen";
 import SunatComprasDeclaracion from "./SunatComprasDeclaracion";
@@ -8,6 +8,7 @@ import {
   type CxpCargaFila,
   type CxpCargaResultado,
   type SunatSireEmpresa,
+  type SunatSireLog,
 } from "../../../api/sunatSireService";
 import { getHttpErrorMessage } from "../../../utils/httpError";
 import { getConstantesPorCampo } from "../../../api/constantesService";
@@ -25,6 +26,76 @@ const montoCol = (dataField: string, caption: string, width = 130) => ({
 
 type Vista = "resumen" | "declaracion" | "carga";
 
+type HistorialCompra = {
+  clave: string;
+  fecha: string;
+  tipo: string;
+  empresa: string;
+  periodo: string;
+  filas: number | null;
+  nuevas: number | null;
+  yaCargadas: number | null;
+  invalidas: number | null;
+  estado: string;
+  usuario: string;
+  duracion: number;
+  detalle: string;
+};
+
+/**
+ * El historial de SIRE es compartido con ventas (el job diario baja ventas y compras juntos). Cada ejecución guarda una línea por
+ * empresa y periodo en «Resultado» ("RUC periodo COMPRAS: n filas, …") y los fallos en «Error»: aquí se extraen solo las de compras.
+ */
+function filasHistorialCompras(historial: SunatSireLog[], nombreEmpresa: (ruc: string) => string, rucPrincipal: string): HistorialCompra[] {
+  const out: HistorialCompra[] = [];
+  const reLinea = /^(?:(\d{11}) )?(\d{6}) COMPRAS: (.*)$/;
+  for (const h of historial) {
+    const porClave = new Map<string, HistorialCompra>();
+    const base = (ruc: string, periodo: string): HistorialCompra =>
+      porClave.get(`${ruc}|${periodo}`) ?? {
+        clave: `${h.id}|${ruc}|${periodo}`,
+        fecha: h.fechaInicioEjecucion,
+        tipo: h.tipoEjecucion,
+        empresa: nombreEmpresa(ruc || rucPrincipal),
+        periodo,
+        filas: null, nuevas: null, yaCargadas: null, invalidas: null,
+        estado: h.estado === "INICIADO" ? "EN PROCESO" : "",
+        usuario: h.usuario ?? "",
+        duracion: h.duracionSegundos,
+        detalle: "",
+      };
+    const guardar = (f: HistorialCompra, ruc: string, periodo: string) => porClave.set(`${ruc}|${periodo}`, f);
+
+    for (const parte of (h.mensaje ?? "").split(" | ")) {
+      const m = reLinea.exec(parte.trim());
+      if (!m) continue;
+      const f = base(m[1] ?? "", m[2]);
+      const num = /^(\d+) filas, (\d+) nuevas, (\d+) ya cargadas, (\d+) invalidas/.exec(m[3]);
+      if (num) {
+        f.filas = Number(num[1]); f.nuevas = Number(num[2]); f.yaCargadas = Number(num[3]); f.invalidas = Number(num[4]);
+        f.estado = Number(num[4]) > 0 ? "CON INVÁLIDOS" : "COMPLETADO";
+        f.detalle = parte.trim();
+      } else if (/en proceso/i.test(m[3])) {
+        f.estado = "EN PROCESO";
+      }
+      guardar(f, m[1] ?? "", m[2]);
+    }
+    for (const linea of (h.detalleError ?? "").split(/\r?\n/)) {
+      const m = reLinea.exec(linea.trim());
+      if (!m) continue;
+      const f = base(m[1] ?? "", m[2]);
+      f.estado = "ERROR";
+      f.detalle = m[3];
+      guardar(f, m[1] ?? "", m[2]);
+    }
+    for (const f of porClave.values()) {
+      if (!f.estado) f.estado = h.estado;
+      out.push(f);
+    }
+  }
+  return out;
+}
+
 /**
  * Compras (RCE): validación y carga del txt SIRE a dbo.CxpDocumentos (independiente de ventas) y resumen por mes y proveedor.
  * Los montos van siempre en la moneda real del comprobante; el equivalente en soles (TC del registro) va en columna aparte.
@@ -39,6 +110,21 @@ export default function SunatComprasTab() {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
+  const [historial, setHistorial] = useState<SunatSireLog[]>([]);
+  const [historialError, setHistorialError] = useState("");
+
+  const cargarHistorial = useCallback(async () => {
+    try {
+      setHistorial(await sunatSireService.obtenerHistorial(300));
+      setHistorialError("");
+    } catch (e) {
+      setHistorialError(getHttpErrorMessage(e, "No se pudo cargar el historial de descargas."));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (vista === "carga") void cargarHistorial();
+  }, [vista, cargarHistorial]);
 
   useEffect(() => {
     let cancelled = false;
@@ -92,7 +178,32 @@ export default function SunatComprasTab() {
     setMensaje(resumen.join(" | "));
     if (fallos.length) setError(fallos.join(" | "));
     setCargando(false);
+    if (!soloAnalizar) void cargarHistorial();
   };
+
+  const filasHistorial = useMemo(
+    () => filasHistorialCompras(historial, nombreEmpresa, empresas[0]?.ruc ?? ""),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [historial, empresas],
+  );
+
+  const colsHistorial = useMemo<GridColumn<HistorialCompra>[]>(
+    () => [
+      { dataField: "fecha", caption: "Fecha", dataType: "datetime", width: 160, sortOrder: "desc" },
+      { dataField: "tipo", caption: "Tipo", width: 100 },
+      { dataField: "empresa", caption: "Empresa", width: 230 },
+      { dataField: "periodo", caption: "Periodo", width: 90 },
+      { dataField: "filas", caption: "Comprobantes", dataType: "number", width: 110 },
+      { dataField: "nuevas", caption: "Nuevos", dataType: "number", width: 80 },
+      { dataField: "yaCargadas", caption: "Ya cargados", dataType: "number", width: 100 },
+      { dataField: "invalidas", caption: "Inválidos", dataType: "number", width: 80 },
+      { dataField: "estado", caption: "Estado", width: 130 },
+      { dataField: "duracion", caption: "Duración (s)", dataType: "number", width: 100 },
+      { dataField: "usuario", caption: "Usuario", width: 110 },
+      { dataField: "detalle", caption: "Resultado / error", width: 420 },
+    ],
+    [],
+  );
 
   const colsFilas = useMemo<GridColumn<CxpCargaFila>[]>(
     () => [
@@ -192,6 +303,28 @@ export default function SunatComprasTab() {
         </section>
       )}
 
+      {vista === "carga" && (
+        <section style={styles.section}>
+          <h2 style={styles.heading}>
+            Historial de descargas de compras{" "}
+            <button type="button" onClick={() => void cargarHistorial()} style={styles.linkBtn}>Actualizar</button>
+          </h2>
+          <p style={styles.hint}>
+            Incluye la descarga diaria automática y las manuales («Descargar y grabar»; las pruebas sin grabar no se registran). Una fila por empresa y periodo; el estado
+            indica si se completó, si hubo comprobantes inválidos o si falló. El historial se comparte con ventas: aquí solo se ven las líneas de compras.
+          </p>
+          {historialError && <div style={styles.error}>{historialError}</div>}
+          <DataGridPro<HistorialCompra>
+            dataSource={filasHistorial}
+            columns={colsHistorial}
+            keyExpr="clave"
+            height={420}
+            exportFileName="sunat_sire_compras_historial"
+            noDataText="Sin descargas de compras registradas."
+          />
+        </section>
+      )}
+
       {vista === "resumen" && <SunatComprasResumen />}
       {vista === "declaracion" && <SunatComprasDeclaracion />}
     </>
@@ -209,6 +342,7 @@ const styles: Record<string, CSSProperties> = {
   hint: { color: "#64748b", fontSize: 13 },
   button: { background: "#1f6f8b", color: "#fff", border: 0, borderRadius: 6, padding: "9px 14px", cursor: "pointer" },
   buttonSec2: { background: "#fff", color: "#1f6f8b", border: "1px solid #1f6f8b", borderRadius: 6, padding: "9px 14px", cursor: "pointer" },
+  linkBtn: { background: "transparent", color: "#1f6f8b", border: 0, cursor: "pointer", fontSize: 13 },
   buttonSec: { background: "#2e7d32", color: "#fff", border: 0, borderRadius: 6, padding: "9px 14px", cursor: "pointer" },
   message: { padding: 12, background: "#eef7f5", border: "1px solid #b5ded5", borderRadius: 6, marginBottom: 20 },
   error: { padding: 12, background: "#fdecea", border: "1px solid #f5b5ae", borderRadius: 6, marginBottom: 20, color: "#b42318" },

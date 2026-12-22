@@ -191,6 +191,38 @@ public sealed class SunatSireController : ControllerBase
     {
         if (!await TieneAccesoAsync(cancellationToken)) return Forbid();
 
+        // Las descargas que graban quedan en el historial (mismo formato que el job: "RUC periodo COMPRAS: ..."); las pruebas (solo analizar) no.
+        var registrar = !request.SoloAnalizar;
+        var etiqueta = $"{request.Ruc?.Trim()} {request.Periodo?.Trim()} COMPRAS".Trim();
+        var cronometro = System.Diagnostics.Stopwatch.StartNew();
+        var log = new SunatSireJobLogDto
+        {
+            TipoEjecucion = "MANUAL",
+            Periodos = request.Periodo?.Trim() ?? string.Empty,
+            Estado = "INICIADO",
+            FechaInicioEjecucion = DateTimeOffset.UtcNow,
+            Usuario = UsuarioActual(),
+            Mensaje = $"{etiqueta}: en proceso"
+        };
+        long logId = 0;
+        if (registrar)
+        {
+            try { logId = await _repository.IniciarLogAsync(log, cancellationToken); }
+            catch (Exception ex) { _logger.LogWarning("No se pudo registrar el historial de compras: {Mensaje}", ex.Message); }
+        }
+
+        async Task CerrarLogAsync(string estado, string mensaje, string? error)
+        {
+            if (logId == 0) return;
+            log.Estado = estado;
+            log.FechaFinEjecucion = DateTimeOffset.UtcNow;
+            log.DuracionSegundos = (int)cronometro.Elapsed.TotalSeconds;
+            log.Mensaje = mensaje.Length > 1000 ? mensaje[..1000] : mensaje;
+            log.DetalleError = error;
+            try { await _repository.FinalizarLogAsync(logId, log, CancellationToken.None); }
+            catch (Exception ex) { _logger.LogWarning("No se pudo cerrar el historial de compras: {Mensaje}", ex.Message); }
+        }
+
         try
         {
             var archivo = await _sire.DescargarPropuestaComprasAsync(request.Periodo?.Trim() ?? string.Empty, request.Ruc, cancellationToken);
@@ -200,15 +232,22 @@ public sealed class SunatSireController : ControllerBase
                 Contenido = archivo.Contenido,
                 SoloAnalizar = request.SoloAnalizar
             }, UsuarioActual(), cancellationToken);
+            log.CantidadRegistros = data.TotalFilas;
+            log.CantidadNuevos = data.Insertados;
+            log.CantidadExistentes = data.YaExisten + data.RepetidosEnArchivo;
+            log.CantidadInvalidos = data.Invalidos;
+            await CerrarLogAsync("COMPLETADO", $"{etiqueta}: {data.TotalFilas} filas, {data.Insertados} nuevas, {data.YaExisten} ya cargadas, {data.Invalidos} invalidas", null);
             return Ok(new { success = true, message = data.Mensaje, data });
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeoutException)
         {
             _logger.LogWarning("Descarga SIRE compras fallo: {Mensaje}", ex.Message);
+            await CerrarLogAsync("ERROR", $"{etiqueta}: fallo", $"{etiqueta}: {ex.Message}");
             return BadRequest(new { success = false, message = ex.Message });
         }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
         {
+            await CerrarLogAsync("ERROR", $"{etiqueta}: fallo", $"{etiqueta}: falta la tabla dbo.CxpDocumentos (script Database/Finanzas/25).");
             return StatusCode(500, new { success = false, message = "Falta la tabla dbo.CxpDocumentos (script Database/Finanzas/25)." });
         }
     }

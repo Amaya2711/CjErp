@@ -4,11 +4,24 @@ import DataGridPro from "../../../components/datagrid/DataGridPro";
 import type { GridColumn } from "../../../components/datagrid/types";
 import { sunatSireService, type CxpResumen, type SunatVentasResumen } from "../../../api/sunatSireService";
 import { getHttpErrorMessage } from "../../../utils/httpError";
+import SunatAnalisisDashboard from "./SunatAnalisisDashboard";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"];
 const MESES_CORTO = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Set", "Oct", "Nov", "Dic"];
-const SIMBOLO: Record<string, string> = { PEN: "S/", USD: "US$", EUR: "€" };
-const simbolo = (m: string) => SIMBOLO[m] ?? m;
+// Todo el análisis está en SOLES: el RVIE (ventas) ya entrega los importes en soles aunque el comprobante sea en USD/EUR, y las compras se
+// convierten aquí con su equivalente en soles (TC de cada registro). La «moneda» solo indica el origen del comprobante.
+const simbolo = (_m: string) => "S/";
+type ConSoles = { moneda: string; total: number; igv: number; totalSoles?: number | null };
+/** Compras a soles: PEN tal cual; otra moneda = total × (TotalSoles / Total) (el mismo factor al IGV). Sin tipo de cambio no se puede convertir: queda en 0 y se cuenta. */
+const aSoles = <T extends ConSoles>(x: T, falta: { n: number }): T => {
+  if ((x.moneda || "SIN MONEDA") === "PEN") return x;
+  if (x.totalSoles != null && x.total !== 0) {
+    const f = x.totalSoles / x.total;
+    return { ...x, total: x.totalSoles, igv: x.igv * f };
+  }
+  if (x.total !== 0) falta.n += 1;
+  return { ...x, total: 0, igv: 0 };
+};
 const money = (n: number) => n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (n: number) => `${n.toLocaleString("es-PE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const abrevia = (v: number) => (Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : `${Math.round(v)}`);
@@ -22,17 +35,17 @@ const UMBRAL_CONCENTRACION = 30; // % del total de un solo cliente/proveedor a p
 
 type IgvModo = "ambos" | "con" | "sin";
 type Agg = { total: number; igv: number; n: number };
-type Fila = {
+export type Fila = {
   clave: string; moneda: string; periodo: string; mes: string; mesCorto: string;
   ventasCon: number; ventasSin: number; comprasCon: number; comprasSin: number;
   ventas: number; compras: number; margen: number; margenPct: number;
   igvVentas: number; igvCompras: number; igvNeto: number; nVentas: number; nCompras: number;
 };
-type FilaEmpresa = {
+export type FilaEmpresa = {
   clave: string; empresa: string; moneda: string; ventas: number; compras: number; margen: number; margenPct: number;
   ventasCon: number; comprasCon: number; nVentas: number; nCompras: number; igvNeto: number;
 };
-type Lectura = { nivel: "ok" | "warn" | "info"; texto: string };
+export type Lectura = { nivel: "ok" | "warn" | "info"; texto: string };
 
 const normaliza = (m?: string | null) => m || "SIN MONEDA";
 const nombreEmp = (e?: string | null) => e || "SIN CLASIFICAR";
@@ -60,9 +73,10 @@ export default function SunatAnalisisGerencial() {
   const [declaracion, setDeclaracion] = useState<"todas" | "declaradas" | "pendientes">("todas"); // compras: ambas por defecto
   const [igvModo, setIgvModo] = useState<IgvModo>("sin");
   const [mesesSel, setMesesSel] = useState<string[]>([]);
+  const [sinTc, setSinTc] = useState(0); // grupos de compras en moneda extranjera sin tipo de cambio (no convertibles)
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  type Vista = "resumen" | "empresas" | "mensual" | "concentracion" | "igv";
+  type Vista = "resumen" | "empresas" | "mensual" | "concentracion" | "igv" | "dashboard";
   const [vista, setVista] = useState<Vista>("resumen");
 
   const cargar = useCallback(async (year: number, decl: "todas" | "declaradas" | "pendientes") => {
@@ -75,7 +89,11 @@ export default function SunatAnalisisGerencial() {
       sunatSireService.obtenerResumenCompras(year - 1, decl),
     ]);
     const ok = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : null);
-    const nuevo: Datos = { v: ok(v), c: ok(c), vPrev: ok(vp), cPrev: ok(cp) };
+    const falta = { n: 0 };
+    const compraSoles = (r: CxpResumen | null): CxpResumen | null =>
+      r ? { ...r, meses: r.meses.map((m) => aSoles(m, falta)), proveedores: r.proveedores.map((m) => aSoles(m, falta)) } : null;
+    const nuevo: Datos = { v: ok(v), c: compraSoles(ok(c)), vPrev: ok(vp), cPrev: compraSoles(ok(cp)) };
+    setSinTc(falta.n);
     setDatos(nuevo);
     const fallos: string[] = [];
     if (v.status === "rejected") fallos.push(`Ventas: ${getHttpErrorMessage(v.reason, "no se pudo cargar")}`);
@@ -322,7 +340,7 @@ export default function SunatAnalisisGerencial() {
             </select>
           </label>
           <label style={styles.label}>
-            Moneda
+            Moneda de origen
             <select value={moneda} onChange={(e) => setMonedaSel(e.target.value)} disabled={monedas.length === 0}>
               {monedas.length > 1 && <option value={TODAS}>TODOS</option>}
               {monedas.map((m) => <option key={m} value={m}>{m}</option>)}
@@ -369,10 +387,11 @@ export default function SunatAnalisisGerencial() {
           </button>
         </div>
         <p style={styles.hint}>
-          Cruce de ventas (RVIE) y compras (RCE) cargadas de la propuesta SUNAT. Cada moneda se analiza por separado: no se convierte ni se suma entre monedas.
+          Cruce de ventas (RVIE) y compras (RCE) cargadas de la propuesta SUNAT. Todos los importes están en soles: las ventas del RVIE ya vienen en soles aunque el comprobante sea en USD/EUR y las compras en moneda extranjera se convierten con el tipo de cambio de cada registro. El filtro «Moneda» indica la moneda de origen del comprobante.
           Margen = ventas − compras. Margen %: si el margen es positivo se mide sobre las compras (ventas sobre compras − 100%); si es negativo, sobre las ventas (100% − compras sobre ventas). Es un indicador de gestión, no margen contable, porque las compras incluyen todo lo facturado a la empresa.
           {igvModo === "ambos" ? " En «Con y sin IGV» los gráficos, el margen y los rankings usan valores sin IGV; las tablas y KPIs muestran ambos." : ""}
           {datos.v?.ultimaCarga ? ` Última carga de ventas: ${new Date(datos.v.ultimaCarga).toLocaleString("es-PE")}.` : ""}
+          {sinTc > 0 ? ` ⚠ ${sinTc} grupo(s) de compras en moneda extranjera no tienen tipo de cambio: no se pudieron convertir y no se incluyen.` : ""}
           {datos.c?.ultimaCarga ? ` Última carga de compras: ${new Date(datos.c.ultimaCarga).toLocaleString("es-PE")}.` : ""}
         </p>
       </section>
@@ -432,12 +451,30 @@ export default function SunatAnalisisGerencial() {
           })}
 
           <div role="tablist" style={styles.subtabs}>
-            {([["resumen", "Resumen ejecutivo"], ...(!empresa ? [["empresas", "Comparativo por empresa"]] : []), ["mensual", "Detalle mensual"], ["concentracion", "Clientes y proveedores"], ...(igvVisible ? [["igv", "Posición de IGV"]] : [])] as Array<[Vista, string]>).map(([k, t]) => (
+            {([["resumen", "Resumen ejecutivo"], ...(!empresa ? [["empresas", "Comparativo por empresa"]] : []), ["mensual", "Detalle mensual"], ["concentracion", "Clientes y proveedores"], ...(igvVisible ? [["igv", "Posición de IGV"]] : []), ["dashboard", "Dashboard"]] as Array<[Vista, string]>).map(([k, t]) => (
               <button key={k} type="button" role="tab" aria-selected={vistaActiva === k} onClick={() => setVista(k)} style={vistaActiva === k ? styles.subtabActiva : styles.subtab}>
                 {t}
               </button>
             ))}
           </div>
+
+          {vistaActiva === "dashboard" && (
+            <SunatAnalisisDashboard
+              anio={anio}
+              periodoTxt={periodoTxt}
+              loading={loading}
+              igvModo={igvModo}
+              resumenes={resumenes}
+              concentracion={concentracion}
+              porEmpresa={porEmpresa}
+              lecturas={lecturas}
+              mesesSel={mesesSel}
+              empresa={empresa}
+              onMes={(p) => setMesesSel((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]))}
+              onEmpresa={(e) => setEmpresa((prev) => (prev === e ? "" : e))}
+              onLimpiar={() => { setMesesSel([]); setEmpresa(""); }}
+            />
+          )}
 
           {vistaActiva === "resumen" && (
             <>
