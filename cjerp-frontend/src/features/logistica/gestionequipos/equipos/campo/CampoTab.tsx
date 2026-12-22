@@ -571,6 +571,7 @@ export default function CampoTab({
       { dataField: "nombreProyecto", caption: "Proyecto", width: 180, groupIndex: 0 },
       { dataField: "idSite", caption: "Site", width: 90 },
       { dataField: "nombreSite", caption: "Desc. site", width: 200, groupIndex: 1 },
+      { dataField: "usuario", caption: "Usuario", width: 120 },
       { dataField: "tipoTrabajo", caption: "Trabajo", width: 140 },
       { dataField: "nomEstado", caption: "Est. actual", width: 120 },
       { dataField: "fechaCreacion", caption: "Fecha", width: 100, calculateCellValue: (r) => fechaCorta(r.fechaCreacion) },

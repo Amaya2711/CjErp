@@ -435,6 +435,7 @@ export type CampoLinea = {
   nroGuia?: string | null;
   /** DetSolicitud.MontoEnvio (2 decimales). */
   montoEnvio?: number | null;
+  usuario?: string | null;
   idEstado: number;
   nomEstado?: string | null;
   idCliente?: number | null;

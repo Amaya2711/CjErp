@@ -344,6 +344,7 @@ export default function EtapaPlantaTab({ etapa }: { etapa: EtapaTrabajo }) {
     ];
 
     const lectura: GridColumn<PlantaLinea>[] = [];
+    if (etapa === "ASIGNAR") lectura.push(sololectura({ dataField: "usuarioSolicitud", caption: "Usuario", width: 110 }));
     if (etapa === "ASIGNAR" || etapa === "REQUERIR" || etapa === "COMPRAR") lectura.push(sololectura({ dataField: "responsable", caption: "Responsable", width: 160 }));
     if (etapa === "REQUERIR") lectura.unshift(sololectura({ dataField: "validador", caption: "Asignado por", width: 150 }));
     if (etapa === "RECEPCIONAR") lectura.push(sololectura({ dataField: "comprador", caption: "Comprador", width: 150 }));

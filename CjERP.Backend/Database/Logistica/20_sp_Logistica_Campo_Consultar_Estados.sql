@@ -62,7 +62,7 @@ BEGIN
 
   -- Lineas que cumplen todos los filtros salvo la fecha (que sale de la cabecera).
   SELECT b.NroSolicitud, b.PedidoSap, b.Correlativo, b.Posicion, b.CodPap, b.CantSap, b.Serie, b.Observacion, b.RutaImagen,
-         b.ImagenEnvio, b.NroGuia, b.MontoEnvio, b.IdEstado, b.IdCliente, b.IdProyecto, b.IdSite, b.CorreSite, b.TipoTrabajo
+         b.ImagenEnvio, b.NroGuia, b.MontoEnvio, b.Usuario, b.IdEstado, b.IdCliente, b.IdProyecto, b.IdSite, b.CorreSite, b.TipoTrabajo
   INTO #det
   FROM dbo.DetSolicitud b
   WHERE b.IdDespacho = 1
@@ -112,6 +112,7 @@ BEGIN
          CAST(b.ImagenEnvio AS nvarchar(500))     AS ImagenEnvio,
          b.NroGuia                                AS NroGuia,   -- numero de guia
          CAST(b.MontoEnvio AS numeric(18,2))      AS MontoEnvio,   -- monto de envio (DetSolicitud.MontoEnvio)
+         CAST(b.Usuario AS nvarchar(50))          AS Usuario,   -- usuario que registro la linea (DetSolicitud.Usuario)
          b.IdEstado,
          e.Nombre                                 AS NomEstado,   -- nombre visible del estado = Constante ESTADO_LOG.ValorFin
          b.IdCliente, b.IdProyecto,

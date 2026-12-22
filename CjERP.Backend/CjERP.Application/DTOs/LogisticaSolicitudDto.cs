@@ -285,6 +285,9 @@ public class LogisticaCampoLineaDto
     public string? NroGuia { get; set; }
     /// <summary>DetSolicitud.MontoEnvio (numeric(18,2)); la devuelve sp_Logistica_Campo_Consultar.</summary>
     public decimal? MontoEnvio { get; set; }
+
+    /// <summary>DetSolicitud.Usuario (quien registro la linea); la devuelve sp_Logistica_Campo_Consultar.</summary>
+    public string? Usuario { get; set; }
     public int IdEstado { get; set; }
     public string? NomEstado { get; set; }
     public int? IdCliente { get; set; }
