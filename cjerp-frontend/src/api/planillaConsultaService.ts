@@ -172,6 +172,43 @@ export async function consultarPlanillaEstados(
   });
 }
 
+export type PagosV3KpisResponse = {
+  resultado: { aprobar: number; reaprobar: number; hormiga: number; observadas: number; resumen: number };
+  /** HIT = caché del servidor, SHARED = compartió una ejecución en curso, MISS = ejecutó SQL. */
+  cache: "HIT" | "SHARED" | "MISS";
+  elapsedMs: number;
+};
+
+export type PagosV3SumaResponsableResponse = {
+  resultado: PlanillaConsultaEstadosResponse;
+  cache: "HIT" | "SHARED" | "MISS";
+  elapsedMs: number;
+};
+
+// pagos_v3: conteos de bandejas con caché compartida en el servidor (una sola llamada).
+export async function consultarPagosV3Kpis(
+  params: { fechaInicio?: string; fechaFin?: string },
+  options?: { timeoutMs?: number; signal?: AbortSignal }
+): Promise<PagosV3KpisResponse> {
+  return httpClient.get<PagosV3KpisResponse>("/planilla/pagos-v3/kpis", {
+    params: { fechaInicio: params.fechaInicio || undefined, fechaFin: params.fechaFin || undefined },
+    timeout: options?.timeoutMs,
+    signal: options?.signal,
+  });
+}
+
+// pagos_v3: suma por responsable de una bandeja, con caché compartida en el servidor.
+export async function consultarPagosV3SumaResponsable(
+  params: { estados: string; fechaInicio?: string; fechaFin?: string },
+  options?: { timeoutMs?: number; signal?: AbortSignal }
+): Promise<PagosV3SumaResponsableResponse> {
+  return httpClient.get<PagosV3SumaResponsableResponse>("/planilla/pagos-v3/suma-responsable", {
+    params: { estados: params.estados, fechaInicio: params.fechaInicio || undefined, fechaFin: params.fechaFin || undefined },
+    timeout: options?.timeoutMs,
+    signal: options?.signal,
+  });
+}
+
 export async function consultarGastosPagadosPorId(
   id: number,
   options?: { timeoutMs?: number }

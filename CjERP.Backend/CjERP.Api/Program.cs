@@ -262,6 +262,7 @@ builder.Services.AddScoped<IPlanillaService, PlanillaService>();
 builder.Services.AddScoped<IPlanillaBoletaService, PlanillaBoletaService>();
 builder.Services.AddScoped<PlanillaBoletaPdfGenerator>();
 builder.Services.AddScoped<IPlanillaConsultaService, PlanillaConsultaService>();
+builder.Services.AddSingleton<IPagosV3ConsultaCache, CjERP.Api.Services.PagosV3ConsultaCache>();
 builder.Services.AddScoped<PagoTesoreriaService>();
 builder.Services.AddScoped<IMigracionImportService, MigracionImportService>();
 builder.Services.AddScoped<IMigracionImportProcesarNewService, MigracionImportProcesarNewService>();

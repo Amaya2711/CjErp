@@ -173,7 +173,8 @@ export default function SeguridadPermisosAccionesPage() {
 
     const esPaginaPagos =
       form.rutaPagina.endsWith("/pagos_v1") ||
-      form.rutaPagina.endsWith("/pagos_v2");
+      form.rutaPagina.endsWith("/pagos_v2") ||
+      form.rutaPagina.endsWith("/pagos_v3");
     const esPaginaOrdenCompra =
       form.rutaPagina.endsWith("/facturacionfinanciera/oc_v1") ||
       form.rutaPagina.endsWith("/facturacionfinanciera/oc_v2");

@@ -57,12 +57,15 @@ namespace CjERP.Api.Controllers
         private readonly IPlanillaConsultaService _planillaConsultaService;
         private readonly IPlanillaService _planillaService;
         private readonly ILogger<PlanillaConsultaController> _logger;
+        private readonly IPagosV3ConsultaCache _pagosV3Cache;
 
         public PlanillaConsultaController(
             IPlanillaConsultaService planillaConsultaService,
             IPlanillaService planillaService,
-            ILogger<PlanillaConsultaController> logger)
+            ILogger<PlanillaConsultaController> logger,
+            IPagosV3ConsultaCache pagosV3Cache)
         {
+            _pagosV3Cache = pagosV3Cache;
             _planillaConsultaService = planillaConsultaService;
             _planillaService = planillaService;
             _logger = logger;
@@ -449,6 +452,8 @@ namespace CjERP.Api.Controllers
                     request?.Observacion,
                     cancellationToken);
 
+                // pagos_v3: los conteos y sumas guardados dejan de ser validos.
+                _pagosV3Cache.Invalidar();
                 var resumen = resultado.Resumen ?? new AprobacionResumenDto();
                 var mensajes = new List<string>();
 
@@ -558,6 +563,7 @@ namespace CjERP.Api.Controllers
                         Observacion = request.Observacion.Trim()
                     },
                     cancellationToken);
+                _pagosV3Cache.Invalidar();
 
                 return Ok(new
                 {
@@ -637,6 +643,7 @@ namespace CjERP.Api.Controllers
                     ResolveUsuarioAccion(),
                     cancellationToken);
 
+                _pagosV3Cache.Invalidar();
                 return Ok(new { success = true, message = "Estado actualizado correctamente.", data = resultado });
             }
             catch (InvalidOperationException ex)

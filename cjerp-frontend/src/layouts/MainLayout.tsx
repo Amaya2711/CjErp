@@ -597,6 +597,7 @@ export default function MainLayout() {
           className={`flex-1 min-w-0 w-0 h-full p-3 box-border overflow-x-hidden ${
         isEmployeesPage || location.pathname.startsWith("/finanzas/tesoreria/pagos_v1")
             || location.pathname.startsWith("/finanzas/tesoreria/pagos_v2")
+            || location.pathname.startsWith("/finanzas/tesoreria/pagos_v3")
             || location.pathname.startsWith("/finanzas/tesoreria/pagartesoreria_v2")
             || location.pathname.startsWith("/finanzas/tesoreria/pagos_dev")
               ? "overflow-y-hidden pb-3"
@@ -604,6 +605,7 @@ export default function MainLayout() {
           }`}
           style={
             location.pathname.startsWith("/finanzas/tesoreria/pagos_v2") ||
+            location.pathname.startsWith("/finanzas/tesoreria/pagos_v3") ||
             location.pathname.startsWith("/finanzas/tesoreria/pagartesoreria_v2")
               ? { paddingBottom: "calc(var(--app-footer-h, 44px) + 8px)" }
               : undefined
