@@ -368,7 +368,18 @@ export default function SeguridadPermisosAccionesPage() {
       const [menuData, rolesData, empleadosData] = await Promise.allSettled([
         menuService.obtenerCompleto(),
         rolesService.listarRoles(),
-        listarFichaEmpleados(50),
+        Promise.allSettled([listarFichaEmpleados(50), listarFichaEmpleados(51)]).then(
+          ([propios, externos]) => {
+            if (propios.status === "rejected" && externos.status === "rejected") {
+              throw propios.reason;
+            }
+            const rows = [
+              ...(propios.status === "fulfilled" ? propios.value.rows : []),
+              ...(externos.status === "fulfilled" ? externos.value.rows : []),
+            ];
+            return { rows };
+          }
+        ),
       ]);
 
       if (menuData.status === "fulfilled") {
@@ -388,6 +399,9 @@ export default function SeguridadPermisosAccionesPage() {
               idUsuario: normalizeText(row.IdUsuario ?? row.idUsuario),
             }))
             .filter((empleado) => empleado.idEmpleado > 0 && empleado.nombreEmpleado)
+            .filter(
+              (empleado, i, arr) => arr.findIndex((e) => e.idEmpleado === empleado.idEmpleado) === i
+            )
         );
       }
 

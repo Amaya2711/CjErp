@@ -341,6 +341,13 @@ builder.Services.AddScoped<IEmpleadosListaSharePointJobScheduler, EmpleadosLista
 builder.Services.AddScoped<ISunatSireJobRepository, SunatSireJobRepository>();
 builder.Services.AddScoped<ISunatSireJobService, SunatSireJobService>();
 builder.Services.AddScoped<ISunatSireJobScheduler, SunatSireJobScheduler>();
+// SIRE PT (T&S): empresas reservadas con Etiqueta=PT; usan SOLO tablas pt_* (nunca CxcDocumentos/CxpDocumentos de Cj).
+builder.Services.AddScoped<IPtAuditoriaCambiosService, PtAuditoriaCambiosService>();
+builder.Services.AddScoped<IPtCxcCargaService, PtCxcCargaService>();
+builder.Services.AddScoped<IPtCxpComprasService, PtCxpComprasService>();
+builder.Services.AddScoped<IPtSunatSireJobRepository, PtSunatSireJobRepository>();
+builder.Services.AddScoped<IPtSunatSireJobService, PtSunatSireJobService>();
+builder.Services.AddScoped<IPtSunatSireJobScheduler, PtSunatSireJobScheduler>();
 builder.Services.AddScoped<IWhatsappInboundService, WhatsappInboundService>();
 builder.Services.AddScoped<IArrendamientosService, ArrendamientosService>();
 builder.Services.AddHttpClient<IMetaWhatsAppService, MetaWhatsAppService>(client =>
@@ -615,6 +622,15 @@ app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
     catch (Exception ex)
     {
         app.Logger.LogWarning(ex, "No se pudo programar el job SIRE de SUNAT (SUNAT_SIRE_VENTAS).");
+    }
+    try
+    {
+        // SIRE PT (T&S): nace inactivo; usa pt_SunatSireJobConfig (si la tabla no existe solo avisa).
+        await scope.ServiceProvider.GetRequiredService<IPtSunatSireJobScheduler>().ReprogramarAsync();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "No se pudo programar el job SIRE PT de SUNAT (pt_SunatSireJobConfig).");
     }
     try
     {

@@ -61,28 +61,28 @@ public sealed class SunatSireClient : ISunatSireClient
         }
     }
 
-    public Task<SunatSireArchivoDto> DescargarPropuestaVentasAsync(string periodo, string? ruc = null, CancellationToken cancellationToken = default)
+    public Task<SunatSireArchivoDto> DescargarPropuestaVentasAsync(string periodo, string? ruc = null, CancellationToken cancellationToken = default, string? etiqueta = null)
     {
         // Ventas (RVIE), manual v32 5.18: exportapropuesta.
         var ruta = $"{_settings.ApiBaseUrl.TrimEnd('/')}/v1/contribuyente/migeigv/libros/rvie/propuesta/web/propuesta/{periodo}/exportapropuesta?codTipoArchivo=0";
-        return DescargarPropuestaAsync(periodo, ruta, CodLibroRvie, "solicitud de propuesta de ventas (5.18)", ruc, cancellationToken);
+        return DescargarPropuestaAsync(periodo, ruta, CodLibroRvie, "solicitud de propuesta de ventas (5.18)", ruc, etiqueta, cancellationToken);
     }
 
-    public Task<SunatSireArchivoDto> DescargarPropuestaComprasAsync(string periodo, string? ruc = null, CancellationToken cancellationToken = default)
+    public Task<SunatSireArchivoDto> DescargarPropuestaComprasAsync(string periodo, string? ruc = null, CancellationToken cancellationToken = default, string? etiqueta = null)
     {
         // Compras (RCE), manual v29 5.34: exportacioncomprobantepropuesta (codOrigenEnvio=2 = servicio API).
         var ruta = $"{_settings.ApiBaseUrl.TrimEnd('/')}/v1/contribuyente/migeigv/libros/rce/propuesta/web/propuesta/{periodo}/exportacioncomprobantepropuesta?codTipoArchivo=0&codOrigenEnvio=2";
-        return DescargarPropuestaAsync(periodo, ruta, CodLibroRce, "solicitud de propuesta de compras (5.34)", ruc, cancellationToken);
+        return DescargarPropuestaAsync(periodo, ruta, CodLibroRce, "solicitud de propuesta de compras (5.34)", ruc, etiqueta, cancellationToken);
     }
 
-    private async Task<SunatSireArchivoDto> DescargarPropuestaAsync(string periodo, string rutaPropuesta, string codLibro, string paso, string? ruc, CancellationToken cancellationToken)
+    private async Task<SunatSireArchivoDto> DescargarPropuestaAsync(string periodo, string rutaPropuesta, string codLibro, string paso, string? ruc, string? etiqueta, CancellationToken cancellationToken)
     {
         if (!Regex.IsMatch(periodo ?? string.Empty, @"^\d{4}(0[1-9]|1[0-2])$"))
         {
             throw new ArgumentException("El periodo debe tener el formato yyyyMM (p. ej. 202612).");
         }
 
-        _emp = ResolverEmpresa(ruc);
+        _emp = ResolverEmpresa(ruc, etiqueta);
         ValidarConfiguracion();
         var token = await ObtenerTokenAsync(cancellationToken);
 
@@ -130,9 +130,9 @@ public sealed class SunatSireClient : ISunatSireClient
     }
 
     /// <summary>Empresa por RUC; sin RUC, la principal. Si el RUC no está configurado, falla con un mensaje claro.</summary>
-    private SunatSireEmpresaSettings ResolverEmpresa(string? ruc)
+    private SunatSireEmpresaSettings ResolverEmpresa(string? ruc, string? etiqueta)
     {
-        var empresas = _settings.ObtenerEmpresas();
+        var empresas = string.IsNullOrWhiteSpace(etiqueta) ? _settings.ObtenerEmpresas() : _settings.ObtenerEmpresasReservadas(etiqueta);
         if (string.IsNullOrWhiteSpace(ruc))
         {
             return empresas.FirstOrDefault() ?? new SunatSireEmpresaSettings();

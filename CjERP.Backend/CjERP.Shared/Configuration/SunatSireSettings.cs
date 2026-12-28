@@ -34,6 +34,8 @@ public sealed class SunatSireSettings
 
         foreach (var e in Empresas)
         {
+            // Las empresas con Etiqueta (p. ej. "PT") son RESERVADAS: no entran al job, ni a CxcDocumentos/CxpDocumentos, ni a la pantalla general.
+            if (!string.IsNullOrWhiteSpace(e.Etiqueta)) continue;
             if (!string.IsNullOrWhiteSpace(e.Ruc) && !lista.Any(x => string.Equals(x.Ruc.Trim(), e.Ruc.Trim(), StringComparison.Ordinal)))
             {
                 lista.Add(e);
@@ -42,6 +44,15 @@ public sealed class SunatSireSettings
 
         return lista;
     }
+
+    /// <summary>
+    /// Empresas RESERVADAS con la etiqueta indicada (p. ej. "PT" = T&amp;S). Solo las usa su pantalla propia (SIRE_PT); nunca se mezclan con el resto.
+    /// Railway: Sunat__Empresas__N__Etiqueta=PT (+ Nombre, Ruc, UsuarioSol, ClaveSol, ClientId, ClientSecret).
+    /// </summary>
+    public List<SunatSireEmpresaSettings> ObtenerEmpresasReservadas(string etiqueta) =>
+        Empresas
+            .Where(e => !string.IsNullOrWhiteSpace(e.Ruc) && string.Equals(e.Etiqueta?.Trim(), etiqueta?.Trim(), StringComparison.OrdinalIgnoreCase))
+            .ToList();
 
     public string SeguridadBaseUrl { get; set; } = "https://api-seguridad.sunat.gob.pe";
     public string ApiBaseUrl { get; set; } = "https://api-sire.sunat.gob.pe";
@@ -58,6 +69,10 @@ public sealed class SunatSireEmpresaSettings
     public string ClaveSol { get; set; } = string.Empty;
     public string ClientId { get; set; } = string.Empty;
     public string ClientSecret { get; set; } = string.Empty;
+    /// <summary>Si tiene valor (p. ej. "PT"), la empresa es reservada: se excluye de <see cref="SunatSireSettings.ObtenerEmpresas"/>.</summary>
+    public string? Etiqueta { get; set; }
+    /// <summary>Nombre para mostrar (solo empresas reservadas).</summary>
+    public string? Nombre { get; set; }
 
     public bool Completa =>
         !string.IsNullOrWhiteSpace(Ruc) && !string.IsNullOrWhiteSpace(UsuarioSol) && !string.IsNullOrWhiteSpace(ClaveSol) &&
