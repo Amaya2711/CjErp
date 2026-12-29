@@ -15,4 +15,8 @@ public interface IPagoWhatsappAvisoService
     /// Devuelve cuantos mensajes se enviaron.
     /// </summary>
     Task<int> EnviarResumenAsync(DateTime? dia = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Lee dbo.PagoWhatsappLog (solo lectura) para el monitor. Sin tabla devuelve lista vacia. Fechas inclusivas, por FechaCreacion.</summary>
+    Task<(bool LogDisponible, IReadOnlyList<CjERP.Application.DTOs.PagoWhatsappLogDto> Filas)> ListarLogAsync(
+        DateTime desde, DateTime hasta, string? estado, int top, CancellationToken cancellationToken = default);
 }

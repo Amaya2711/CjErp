@@ -178,7 +178,11 @@ public sealed class SharePointListSyncService : ISharePointListSyncService
                 ExistingItem? existing = null;
                 if (!existentes.TryGetValue(keyValue, out existing) && secondaryValue is not null)
                 {
-                    porSecundaria.TryGetValue(secondaryValue, out existing);
+                    if (porSecundaria.Remove(secondaryValue, out existing))
+                    {
+                        // Se adopta la fila sin código: no se reutiliza para otro empleado con el mismo documento.
+                        existentes.TryAdd(keyValue, existing);
+                    }
                 }
 
                 if (existing is null)
@@ -203,7 +207,6 @@ public sealed class SharePointListSyncService : ISharePointListSyncService
                         using var fieldsDoc = JsonDocument.Parse(JsonSerializer.Serialize(nuevos, JsonOptions));
                         var item = new ExistingItem(nuevoId, fieldsDoc.RootElement.Clone());
                         existentes.TryAdd(keyValue, item);
-                        if (secondaryValue is not null) porSecundaria.TryAdd(secondaryValue, item);
                     }
 
                     continue;
@@ -480,7 +483,10 @@ public sealed class SharePointListSyncService : ISharePointListSyncService
                 // Clave repetida en la lista: se conserva el primero y se actualiza solo ese.
                 if (normalized is not null) byKey.TryAdd(normalized, existing);
 
-                if (secondaryColumn is not null)
+                // La clave secundaria (documento) solo sirve para filas SIN clave principal (p. ej. cargadas a mano).
+                // Una fila que ya tiene su código es otro registro: una misma persona puede tener varios códigos
+                // (uno INACTIVO y otro ACTIVO) y cada uno debe tener su propia fila.
+                if (secondaryColumn is not null && normalized is null)
                 {
                     object? secValue = fields.TryGetProperty(secondaryColumn.Name, out var sec) ? sec : null;
                     var secNormalized = NormalizeKey(secValue);

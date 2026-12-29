@@ -293,6 +293,33 @@ public sealed class PagoWhatsappAvisoService(
         return Texto(string.Join(" | ", partes), MaxCaracteresVariable);
     }
 
+    public async Task<(bool LogDisponible, IReadOnlyList<CjERP.Application.DTOs.PagoWhatsappLogDto> Filas)> ListarLogAsync(
+        DateTime desde, DateTime hasta, string? estado, int top, CancellationToken cancellationToken = default)
+    {
+        top = Math.Clamp(top, 1, 5000);
+        await using var cn = factory.CreateConnection();
+        var existe = await cn.ExecuteScalarAsync<int>(factory.Create("SELECT CASE WHEN OBJECT_ID(N'dbo.PagoWhatsappLog', N'U') IS NULL THEN 0 ELSE 1 END", cancellationToken: cancellationToken));
+        if (existe == 0) return (false, Array.Empty<CjERP.Application.DTOs.PagoWhatsappLogDto>());
+
+        var filas = await cn.QueryAsync<CjERP.Application.DTOs.PagoWhatsappLogDto>(factory.Create($"""
+            SELECT TOP ({top}) l.Id, l.Correlativo, l.IdSolicitante,
+                   COALESCE(CASE WHEN ISNULL(a.IdWeb,0)=1 THEN sc.NombreEmpleado ELSE s.NombreEmpleado END, scOld.NombreEmpleado) AS Solicitante,
+                   l.Telefono, l.Estado, l.Mensaje, l.Plantilla, l.FechaCreacion,
+                   a.TotalPagar, mon.ValorIni AS Moneda
+            FROM dbo.PagoWhatsappLog l
+            LEFT JOIN Planilla a ON a.Correlativo = l.Correlativo
+            LEFT JOIN Empleado s ON s.IdEmpleado=a.IdSolicitante AND ISNULL(a.IdWeb,0)<>1
+            LEFT JOIN EmpleadoCj sc ON sc.IdEmpleado=a.IdSolicitante AND ISNULL(a.IdWeb,0)=1
+            LEFT JOIN EmpleadoCj scOld ON scOld.IdEmpleado=s.IdEmpleadoCj AND ISNULL(a.IdWeb,0)<>1
+            LEFT JOIN Constante mon ON mon.Sociedad='PE01' AND mon.Programa='PLANTILLA' AND mon.Campo='TIPO_MONEDA' AND mon.Correlativo=a.TipoMoneda
+            WHERE l.FechaCreacion >= @Desde AND l.FechaCreacion < @Hasta
+              AND (@Estado IS NULL OR l.Estado = @Estado)
+            ORDER BY l.Id DESC
+            """, new { Desde = desde.Date, Hasta = hasta.Date.AddDays(1), Estado = string.IsNullOrWhiteSpace(estado) ? null : estado.Trim().ToUpperInvariant() },
+            cancellationToken: cancellationToken));
+        return (true, filas.ToList());
+    }
+
     /// <summary>
     /// Toma el derecho de enviar el aviso de un recibo insertando su fila ENVIADO (indice unico filtrado por Correlativo) ANTES de llamar a Meta.
     /// Devuelve el Id de la reserva, o null si otro proceso ya la tomo (cruce evitado) o si no se pudo escribir en el log: en ambos casos NO se envia.

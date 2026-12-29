@@ -829,7 +829,7 @@ const ESTADO_PAGADO = "4";
 const ESTADO_ANALISIS = "13";
 const ESTADOS_ORIGEN_ANALISIS = ["0", "6", "10"];
 const ESTADO_REVISION = "1";
-const APROBAR_REGULARIZAR_CONFIG = { label: "Aprobar", icon: <CheckCircle2 size={18} />, color: "#15803D", soft: "#F0FDF4", border: "#86EFAC" };
+const APROBAR_REGULARIZAR_CONFIG = { label: "Regularizar", icon: <CheckCircle2 size={18} />, color: "#15803D", soft: "#F0FDF4", border: "#86EFAC" };
 const ANALISIS_CONFIG = { label: "Análisis", icon: <Eye size={18} />, color: "#7C3AED", soft: "#F5F3FF", border: "#C4B5FD" };
 
 /**
