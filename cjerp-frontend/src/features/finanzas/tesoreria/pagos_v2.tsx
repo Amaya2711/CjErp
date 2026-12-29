@@ -248,8 +248,9 @@ const tabTieneCorteFicticio = (tab: PagoTabKey) => tab === "reaprobar" || tab ==
 const UMBRAL_FICTICIO_ALTO = 70;
 // Pestañas que mezclan Re-aprobar (6) y Hormiga (10): consultan ESTADOS_BANDEJAS y se agrupan por bandeja.
 const tabMixta = (tab: PagoTabKey) => tab === "ficticio" || tab === "ocpendiente" || tab === "regularizar";
-// Estados que consulta la pestaña Regularizar: Aprobar (0), Re-aprobar (6) y Hormiga (10).
-const ESTADOS_REGULARIZAR = "0,6,10";
+// Estados que consulta la pestaña Regularizar: Aprobar (0), Re-aprobar (6), Hormiga (10), Análisis (13) y Observadas (2, 7).
+const ESTADOS_REGULARIZAR = "0,6,10,13,2,7";
+const ESTADOS_REGULARIZAR_LISTA = ESTADOS_REGULARIZAR.split(",");
 const esRegularizar = (row: PagoRow) => Number(row.idRegularizar) === 1;
 // Estado OC (semáforo) 1 y 2 = falta la 1ra/2da validación. A = aprobada del todo; 3 = en 3ra validación (queda fuera);
 // R = rechazada y P = sin OC no entran.
@@ -278,7 +279,7 @@ function groupRowsByEstado(rows: PagoRow[]): Record<PagoTabKey, PagoRow[]> {
 
   for (const row of rows) {
     // Los marcados IdRegularizar = 1 (estados 0, 6, 10) van solo a la pestaña Regularizar.
-    if (esRegularizar(row) && ["0", "6", "10"].includes(row.estadoCodigo ?? "")) {
+    if (esRegularizar(row) && ESTADOS_REGULARIZAR_LISTA.includes(row.estadoCodigo ?? "")) {
       grouped.regularizar.push(row);
     } else if (row.estadoCodigo === ESTADO_ANALISIS) {
       grouped.analisis.push(row);
@@ -827,6 +828,8 @@ const ESTADO_PAGADO = "4";
 // desde Aprobar, Re-aprobar, % Ficticio, OC por aprobar, Regularizar y Hormiga (estados 0, 6 y 10).
 const ESTADO_ANALISIS = "13";
 const ESTADOS_ORIGEN_ANALISIS = ["0", "6", "10"];
+const ESTADO_REVISION = "1";
+const APROBAR_REGULARIZAR_CONFIG = { label: "Aprobar", icon: <CheckCircle2 size={18} />, color: "#15803D", soft: "#F0FDF4", border: "#86EFAC" };
 const ANALISIS_CONFIG = { label: "Análisis", icon: <Eye size={18} />, color: "#7C3AED", soft: "#F5F3FF", border: "#C4B5FD" };
 
 /**
@@ -4101,6 +4104,21 @@ export default function PagosV2Page() {
     setCambioEstadoModal({ rows: elegibles, nuevoEstado: ESTADO_ANALISIS, observacion: "", submitting: false, error: null });
   };
 
+  // Botón "Aprobar" de Regularizar: pasa los marcados al estado 1 (revisión) conservando IdRegularizar = 1;
+  // desde ahí se trabajan en pagartesoreria_v2 (pestaña x Regularizar).
+  const solicitarAprobarRegularizar = () => {
+    if (selectedRows.length === 0) {
+      setMessage("No exiten registros seleccionados");
+      return;
+    }
+    const elegibles = selectedRows.filter((row) => ESTADOS_REGULARIZAR_LISTA.includes(String(row.estadoCodigo ?? "").trim()) && esRegularizar(row));
+    if (elegibles.length === 0) {
+      setMessage("No hay registros seleccionados que se puedan aprobar.");
+      return;
+    }
+    setCambioEstadoModal({ rows: elegibles, nuevoEstado: ESTADO_REVISION, observacion: "Aprobado desde Regularizar", submitting: false, error: null });
+  };
+
   const handleConfirmarCambioEstado = async () => {
     if (!cambioEstadoModal || cambioEstadoModal.submitting) return;
 
@@ -4112,7 +4130,7 @@ export default function PagosV2Page() {
     }
 
     setCambioEstadoModal((prev) => (prev ? { ...prev, submitting: true, error: null } : prev));
-    const nombre = estadoOpciones.find((item) => item.codigo === nuevoEstado)?.nombre ?? (nuevoEstado === ESTADO_ANALISIS ? "ANALISIS" : nuevoEstado);
+    const nombre = estadoOpciones.find((item) => item.codigo === nuevoEstado)?.nombre ?? (nuevoEstado === ESTADO_ANALISIS ? "ANALISIS" : nuevoEstado === ESTADO_REVISION ? "REVISION X MARIA" : nuevoEstado);
     let procesados = 0;
     let falloCorrelativo: string | number | null = null;
     try {
@@ -6057,6 +6075,7 @@ export default function PagosV2Page() {
                   <div style={styles.actionsRow}>
               {isResumenTab || activeTab === "regularizar" || activeTab === "analisis" ? (
                 <>
+                {activeTab === "regularizar" ? <ActionButton config={APROBAR_REGULARIZAR_CONFIG} onClick={solicitarAprobarRegularizar} /> : null}
                 {activeTab === "regularizar" ? <ActionButton config={ANALISIS_CONFIG} onClick={solicitarAnalisis} /> : null}
                 <button
                   type="button"
@@ -6697,7 +6716,7 @@ export default function PagosV2Page() {
                       ? `Estado actual: ${cambioEstadoModal.rows[0].estadoCodigo || "-"}`
                       : "Cambio masivo (se omiten PAGADOS y los que ya tienen ese estado)"}{" "}→{" "}
                     {cambioEstadoModal.nuevoEstado} -{" "}
-                    {estadoOpciones.find((item) => item.codigo === cambioEstadoModal.nuevoEstado)?.nombre ?? (cambioEstadoModal.nuevoEstado === ESTADO_ANALISIS ? "ANALISIS" : "")}
+                    {estadoOpciones.find((item) => item.codigo === cambioEstadoModal.nuevoEstado)?.nombre ?? (cambioEstadoModal.nuevoEstado === ESTADO_ANALISIS ? "ANALISIS" : cambioEstadoModal.nuevoEstado === ESTADO_REVISION ? "REVISION X MARIA" : "")}
                     . Ingrese el motivo del cambio (obligatorio).
                   </p>
                 </div>

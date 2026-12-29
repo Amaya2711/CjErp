@@ -87,7 +87,10 @@ public sealed partial class PagoTesoreriaService
             var porRegularizar = new HashSet<int>();
             foreach (var lote in corrConsulta.Chunk(1000))
                 foreach (var corre in await cn.QueryAsync<int>(new CommandDefinition(
-                    "SELECT Correlativo FROM Planilla WHERE Correlativo IN @ids AND ISNULL(IdRegularizar,0)=1 AND Estado<>4", new { ids = lote }, cancellationToken: ct)))
+                    esRegularizar
+                        // x Regularizar: Revisión (1), Contabilidad (9), Administrativo (5), Programado (8) y Observada (2, 7).
+                        ? "SELECT Correlativo FROM Planilla WHERE Correlativo IN @ids AND ISNULL(IdRegularizar,0)=1 AND Estado IN (1,9,5,8,2,7)"
+                        : "SELECT Correlativo FROM Planilla WHERE Correlativo IN @ids AND ISNULL(IdRegularizar,0)=1 AND Estado<>4", new { ids = lote }, cancellationToken: ct)))
                     porRegularizar.Add(corre);
             rows = rows.Where(row =>
             {

@@ -29,7 +29,8 @@ CREATE OR ALTER PROCEDURE [dbo].[sp_Planilla_CambiarEstadoManual]
     @IdSite       VARCHAR(50),
     @NuevoEstado  INT,
     @Observacion  VARCHAR(1000),
-    @Usuario      VARCHAR(100)
+    @Usuario      VARCHAR(100),
+    @SoloRegularizar BIT = 0   /* 1 = el backend no exigio PERMISO_ESTADO (boton Aprobar de Regularizar): solo registros con IdRegularizar = 1 desde 0,6,10,13,2,7 */
 )
 AS
 BEGIN
@@ -49,11 +50,13 @@ BEGIN
 
         DECLARE
             @EstadoAnterior INT,
+            @IdRegularizar INT,
             @Existe BIT = 0,
             @Ahora DATETIME2(0) = SYSDATETIME();
 
         SELECT
             @EstadoAnterior = TRY_CONVERT(INT, p.Estado),
+            @IdRegularizar = ISNULL(p.IdRegularizar, 0),
             @Existe = 1
         FROM dbo.Planilla p WITH (UPDLOCK, HOLDLOCK)
         WHERE p.Correlativo = @Correlativo
@@ -79,6 +82,13 @@ BEGIN
         IF @NuevoEstado = 13 AND ISNULL(@EstadoAnterior, -1) NOT IN (0, 6, 10)
         BEGIN
             THROW 50015, 'Solo se puede pasar a ANALISIS un registro en Aprobar, Re-aprobar u Hormiga.', 1;
+        END;
+
+        /* Boton "Aprobar" de Regularizar: estado 1 solo para IdRegularizar = 1 y desde 0, 6, 10, 13, 2 o 7. IdRegularizar no se modifica. */
+        IF @SoloRegularizar = 1
+           AND (@NuevoEstado <> 1 OR @IdRegularizar <> 1 OR ISNULL(@EstadoAnterior, -1) NOT IN (0, 6, 10, 13, 2, 7))
+        BEGIN
+            THROW 50016, 'Solo se puede aprobar un registro marcado como regularizar que este en Aprobar, Re-aprobar, Hormiga, Analisis u Observadas.', 1;
         END;
 
         UPDATE dbo.Planilla

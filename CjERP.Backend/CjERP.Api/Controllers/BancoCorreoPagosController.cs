@@ -1,10 +1,12 @@
 using System.Security.Claims;
 using CjERP.Api.Services;
 using CjERP.Application.DTOs;
+using CjERP.Application.DTOs.Seguridad;
 using CjERP.Application.Interfaces.Repositories;
 using CjERP.Application.Interfaces.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace CjERP.Api.Controllers;
 
@@ -21,13 +23,20 @@ public sealed class BancoCorreoPagosController : ControllerBase
     private readonly IBancoCorreoPagosRepository _repository;
     private readonly IBancoCorreoPagosService _service;
     private readonly IReporteAutomaticoService _reporteAutomaticoService;
+    private readonly ISegMenuService _menus;
+    private readonly IMemoryCache _cache;
+    private const string RutaMenu = "/finanzas/tesoreria/pagosbanco";
 
     public BancoCorreoPagosController(
         IBancoCorreoPagosJobScheduler scheduler,
         IBancoCorreoPagosRepository repository,
         IBancoCorreoPagosService service,
-        IReporteAutomaticoService reporteAutomaticoService)
+        IReporteAutomaticoService reporteAutomaticoService,
+        ISegMenuService menus,
+        IMemoryCache cache)
     {
+        _menus = menus;
+        _cache = cache;
         _scheduler = scheduler;
         _repository = repository;
         _service = service;
@@ -140,9 +149,25 @@ public sealed class BancoCorreoPagosController : ControllerBase
         ?? User.Identity?.Name
         ?? "SISTEMA";
 
-    /// <summary>Exige acceso administrativo (como los demas jobs). Null si todo esta en orden.</summary>
-    private async Task<IActionResult?> DenegarAsync(CancellationToken cancellationToken) =>
-        await _reporteAutomaticoService.UsuarioTieneAccesoAdministrativoAsync(UsuarioActual(), cancellationToken)
-            ? null
-            : Forbid();
+    /// <summary>
+    /// Acceso: usuario con la pantalla /finanzas/tesoreria/pagosbanco en su menú (permisos desde Seguridad / Menú) O acceso
+    /// administrativo (regla de los demás jobs). Resultado en caché 2 min por usuario. Null si todo está en orden.
+    /// </summary>
+    private async Task<IActionResult?> DenegarAsync(CancellationToken cancellationToken)
+    {
+        var usuario = UsuarioActual();
+        var clave = $"bancopagos:acceso:{usuario.ToUpperInvariant()}";
+        if (!_cache.TryGetValue(clave, out bool permitido))
+        {
+            static bool EsRuta(MenuDto o) =>
+                o.Ruta?.Trim().TrimEnd('/') is { } ruta
+                && (string.Equals(ruta, RutaMenu, StringComparison.OrdinalIgnoreCase) || ruta.StartsWith(RutaMenu + "/", StringComparison.OrdinalIgnoreCase));
+
+            permitido = (await _menus.ListarMenuDinamicoAsync(usuario, null, null)).Any(EsRuta);
+            if (!permitido) permitido = (await _menus.ListarPorUsuarioAsync(usuario)).Any(EsRuta);
+            if (!permitido) permitido = await _reporteAutomaticoService.UsuarioTieneAccesoAdministrativoAsync(usuario, cancellationToken);
+            _cache.Set(clave, permitido, TimeSpan.FromMinutes(2));
+        }
+        return permitido ? null : Forbid();
+    }
 }

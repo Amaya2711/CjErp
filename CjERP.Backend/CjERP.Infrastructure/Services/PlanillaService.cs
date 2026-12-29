@@ -560,6 +560,7 @@ namespace CjERP.Infrastructure.Services
         }
 
         private const int EstadoAnalisis = 13;
+        private const int EstadoRevision = 1;
 
         public async Task<PlanillaCambiarEstadoManualResultDto> CambiarEstadoManualAsync(
             int correlativo,
@@ -590,6 +591,9 @@ namespace CjERP.Infrastructure.Services
 
             // Permiso: Constante PERMISO_ESTADO, ValorIni = código de empleado. El estado 13 (ANALISIS), al que se
             // llega con el botón "Análisis" de las bandejas de pagos_v2, no lo exige (el SP solo lo admite desde 0, 6 o 10).
+            // El estado 1 (botón "Aprobar" de la pestaña Regularizar) tampoco, pero el SP lo limita a registros con
+            // IdRegularizar = 1 (@SoloRegularizar) y no modifica IdRegularizar.
+            var soloRegularizar = false;
             if (request.NuevoEstado != EstadoAnalisis)
             {
                 var permitidos = await ListarConstanteCampoAsync(connection, "PERMISO_ESTADO", cancellationToken);
@@ -597,7 +601,11 @@ namespace CjERP.Infrastructure.Services
                     string.Equals(ValorConstante(fila, "ValorIni"), codEmpleado.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase));
                 if (!autorizado)
                 {
-                    throw new InvalidOperationException("No tiene permiso para cambiar el estado de los recibos.");
+                    if (request.NuevoEstado != EstadoRevision)
+                    {
+                        throw new InvalidOperationException("No tiene permiso para cambiar el estado de los recibos.");
+                    }
+                    soloRegularizar = true;
                 }
             }
 
@@ -617,6 +625,8 @@ namespace CjERP.Infrastructure.Services
             parameters.Add("@NuevoEstado", request.NuevoEstado, DbType.Int32);
             parameters.Add("@Observacion", motivo, DbType.String);
             parameters.Add("@Usuario", ResolveUsuarioAccion(usuario), DbType.String);
+            // Solo se envía cuando aplica: así Análisis y el cambio manual siguen funcionando con el SP anterior.
+            if (soloRegularizar) parameters.Add("@SoloRegularizar", true, DbType.Boolean);
 
             PlanillaCambiarEstadoManualResultDto? resultado;
             try

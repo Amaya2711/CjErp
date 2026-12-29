@@ -108,7 +108,7 @@ public sealed partial class PagoTesoreriaService(ISqlCommandFactory factory)
             LEFT JOIN Constante ban ON ban.Sociedad='PE01' AND ban.Programa='PLANTILLA' AND ban.Campo='BANCO' AND ban.Correlativo=a.IdBanco
             LEFT JOIN Constante bcta ON bcta.Sociedad='PE01' AND bcta.Programa='PLANTILLA' AND bcta.Campo='BANCO_EMP' AND bcta.Correlativo=a.IdBancoCta
             LEFT JOIN Constante trans ON trans.Sociedad='PE01' AND trans.Programa='PLANTILLA' AND trans.Campo='TIPO_TRANSFERENCIA' AND trans.Correlativo=a.IdTransferencia
-            WHERE ((@estado=100 AND (@correlativo IS NULL OR a.Correlativo=@correlativo)) OR (@estado=101 AND ISNULL(a.IdRegularizar,0)=1 AND a.Estado<>4) OR (@estado NOT IN (100,101) AND (a.Estado=@estado OR (@estado=2 AND a.Estado=7))))
+            WHERE ((@estado=100 AND (@correlativo IS NULL OR a.Correlativo=@correlativo)) OR (@estado=101 AND ISNULL(a.IdRegularizar,0)=1 AND a.Estado IN (1,9,5,8,2,7)) OR (@estado NOT IN (100,101) AND (a.Estado=@estado OR (@estado=2 AND a.Estado=7))))
                 AND (@filtrarBancos=0 OR a.IdBanco IN @idBancos)
                 AND (@estado IN (4,100,101) OR ISNULL(a.IdRegularizar,0)<>1) -- los recibos por regularizar no siguen el flujo normal: solo se ven en x Regularizar
                 AND (@desde IS NULL OR (@estado=101 AND fechas.Ingreso IS NULL) OR (CASE WHEN @estado=4 THEN fechas.Deposito ELSE fechas.Ingreso END)>=@desde)
