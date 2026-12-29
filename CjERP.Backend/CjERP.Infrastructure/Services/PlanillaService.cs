@@ -594,7 +594,8 @@ namespace CjERP.Infrastructure.Services
             // El estado 1 (botón "Aprobar" de la pestaña Regularizar) tampoco, pero el SP lo limita a registros con
             // IdRegularizar = 1 (@SoloRegularizar) y no modifica IdRegularizar.
             var soloRegularizar = false;
-            if (request.NuevoEstado != EstadoAnalisis)
+            var marcarRegularizar = request.MarcarRegularizar && request.NuevoEstado == EstadoRevision;
+            if (request.NuevoEstado != EstadoAnalisis && !marcarRegularizar)
             {
                 var permitidos = await ListarConstanteCampoAsync(connection, "PERMISO_ESTADO", cancellationToken);
                 var autorizado = permitidos.Any(fila =>
@@ -627,6 +628,7 @@ namespace CjERP.Infrastructure.Services
             parameters.Add("@Usuario", ResolveUsuarioAccion(usuario), DbType.String);
             // Solo se envía cuando aplica: así Análisis y el cambio manual siguen funcionando con el SP anterior.
             if (soloRegularizar) parameters.Add("@SoloRegularizar", true, DbType.Boolean);
+            if (marcarRegularizar) parameters.Add("@MarcarRegularizar", true, DbType.Boolean);
 
             PlanillaCambiarEstadoManualResultDto? resultado;
             try

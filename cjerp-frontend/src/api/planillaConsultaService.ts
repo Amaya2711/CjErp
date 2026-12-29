@@ -378,7 +378,7 @@ export async function rechazarPlanilla(
  * El backend exige que el empleado figure en Constante PERMISO_ESTADO y registra el motivo.
  */
 export async function cambiarEstadoManualPlanilla(
-  request: { correlativo: number; idSite: string; nuevoEstado: number; observacion: string },
+  request: { correlativo: number; idSite: string; nuevoEstado: number; observacion: string; marcarRegularizar?: boolean },
   options?: { timeoutMs?: number }
 ): Promise<void> {
   await httpClient.post(
@@ -387,6 +387,7 @@ export async function cambiarEstadoManualPlanilla(
       idSite: request.idSite,
       nuevoEstado: Math.trunc(request.nuevoEstado),
       observacion: request.observacion,
+      marcarRegularizar: request.marcarRegularizar === true,
     },
     {
       timeout: options?.timeoutMs,

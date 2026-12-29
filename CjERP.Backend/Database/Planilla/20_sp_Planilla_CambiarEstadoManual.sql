@@ -30,6 +30,7 @@ CREATE OR ALTER PROCEDURE [dbo].[sp_Planilla_CambiarEstadoManual]
     @NuevoEstado  INT,
     @Observacion  VARCHAR(1000),
     @Usuario      VARCHAR(100),
+    @MarcarRegularizar BIT = 0, /* 1 = boton Regularizar de Hormiga: solo estado 10 -> 1 y deja IdRegularizar = 1 (el backend no exige PERMISO_ESTADO) */
     @SoloRegularizar BIT = 0   /* 1 = el backend no exigio PERMISO_ESTADO (boton Aprobar de Regularizar): solo registros con IdRegularizar = 1 desde 0,6,10,13,2,7 */
 )
 AS
@@ -91,8 +92,14 @@ BEGIN
             THROW 50016, 'Solo se puede aprobar un registro marcado como regularizar que este en Aprobar, Re-aprobar, Hormiga, Analisis u Observadas.', 1;
         END;
 
+        IF @MarcarRegularizar = 1 AND (@NuevoEstado <> 1 OR ISNULL(@EstadoAnterior, -1) <> 10)
+        BEGIN
+            THROW 50017, 'Solo se puede regularizar un registro de Hormiga (estado 10) pasandolo a estado 1.', 1;
+        END;
+
         UPDATE dbo.Planilla
-        SET Estado = @NuevoEstado
+        SET Estado = @NuevoEstado,
+            IdRegularizar = CASE WHEN @MarcarRegularizar = 1 THEN 1 ELSE IdRegularizar END
         WHERE Correlativo = @Correlativo
           AND IdSite = @IdSite;
 

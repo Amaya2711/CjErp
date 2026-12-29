@@ -164,6 +164,8 @@ type CambioEstadoModalState = {
   rows: PagoRow[];
   nuevoEstado: string;
   observacion: string;
+  // Botón Regularizar de Hormiga: además del estado 1 deja IdRegularizar = 1.
+  marcarRegularizar?: boolean;
   submitting: boolean;
   error: string | null;
 };
@@ -3512,7 +3514,7 @@ export default function PagosV2Page() {
           primary: { label: "Aprobar", icon: <CheckCircle2 size={18} />, color: "#1D4ED8", soft: "#EFF6FF", border: "#93C5FD" },
           secondary: { label: "Rechazar", icon: <XCircle size={18} />, color: "#DC2626", soft: "#FEF2F2", border: "#FCA5A5" },
           tertiary: { label: "Observar", icon: <AlertTriangle size={18} />, color: "#DC2626", soft: "#FEF2F2", border: "#FCA5A5" },
-          quaternary: { label: "Ver PDF", icon: <Printer size={18} />, color: "#334155", soft: "#FFFFFF", border: "#CBD5E1" },
+          quaternary: { label: "Regularizar", icon: <ShieldCheck size={18} />, color: "#0F766E", soft: "#F0FDFA", border: "#5EEAD4" },
         };
       case "observadas":
         return {
@@ -3601,6 +3603,10 @@ export default function PagosV2Page() {
         titulo: "Aprobar",
         mensaje: `¿Desea aprobar ${selectedRows.length} registro(s) seleccionado(s)?`,
       });
+      return;
+    }
+    if (label === "Regularizar" && activeTab === "hormiga") {
+      solicitarRegularizarHormiga();
       return;
     }
     // En % Ficticio conviven Re-aprobar (6) y Hormiga (10): Regularizar solo aplica a los de estado 6.
@@ -4119,6 +4125,20 @@ export default function PagosV2Page() {
     setCambioEstadoModal({ rows: elegibles, nuevoEstado: ESTADO_REVISION, observacion: "Aprobado desde Regularizar", submitting: false, error: null });
   };
 
+  // Botón "Regularizar" de Hormiga: pasa los marcados (estado 10) al estado 1 y deja IdRegularizar = 1.
+  const solicitarRegularizarHormiga = () => {
+    if (selectedRows.length === 0) {
+      setMessage("No exiten registros seleccionados");
+      return;
+    }
+    const elegibles = selectedRows.filter((row) => String(row.estadoCodigo ?? "").trim() === "10");
+    if (elegibles.length === 0) {
+      setMessage("Regularizar solo aplica a registros de Hormiga (estado 10).");
+      return;
+    }
+    setCambioEstadoModal({ rows: elegibles, nuevoEstado: ESTADO_REVISION, observacion: "Regularizado desde Hormiga", marcarRegularizar: true, submitting: false, error: null });
+  };
+
   const handleConfirmarCambioEstado = async () => {
     if (!cambioEstadoModal || cambioEstadoModal.submitting) return;
 
@@ -4143,6 +4163,7 @@ export default function PagosV2Page() {
             idSite: row.siteId,
             nuevoEstado: Number(nuevoEstado),
             observacion,
+            marcarRegularizar: cambioEstadoModal.marcarRegularizar === true,
           },
           { timeoutMs: 60000 }
         );
