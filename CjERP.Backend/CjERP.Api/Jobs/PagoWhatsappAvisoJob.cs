@@ -19,4 +19,11 @@ public sealed class PagoWhatsappAvisoJob
 
     [AutomaticRetry(Attempts = 2, DelaysInSeconds = new[] { 60, 300 })]
     public Task EnviarAsync(int[] correlativos) => _service.EnviarAsync(correlativos);
+
+    /// <summary>
+    /// Version vigente: <paramref name="resumenActivo"/> lo fija el servidor que encola (Railway), no el que ejecuta el job.
+    /// La sobrecarga anterior se conserva solo para jobs que ya estaban encolados.
+    /// </summary>
+    [AutomaticRetry(Attempts = 2, DelaysInSeconds = new[] { 60, 300 })]
+    public Task EnviarAsync(int[] correlativos, bool resumenActivo) => _service.EnviarAsync(correlativos, resumenActivo);
 }

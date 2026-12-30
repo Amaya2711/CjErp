@@ -646,8 +646,9 @@ app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
                 Cron.Daily(horaResumen.Hours, horaResumen.Minutes),
                 new RecurringJobOptions { TimeZone = AsistenciaSharePointTimeZone.Resolve() });
         }
-        else
+        else if (!app.Environment.IsDevelopment())
         {
+            // Solo el despliegue (no un backend local sin la variable) puede retirar el job recurrente compartido en la BD.
             RecurringJob.RemoveIfExists(PagoWhatsappResumenJob.JobId);
         }
     }

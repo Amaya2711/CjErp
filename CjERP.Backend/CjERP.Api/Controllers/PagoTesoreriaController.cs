@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CjERP.Api.Controllers;
 
 [ApiController, Authorize, Route("api/tesoreria/pagos")]
-public sealed class PagoTesoreriaController(PagoTesoreriaService service, ISegMenuService menus, IMemoryCache cache, ILogger<PagoTesoreriaController> logger, IHttpClientFactory httpClients, IBackgroundJobClient jobs) : ControllerBase
+public sealed class PagoTesoreriaController(PagoTesoreriaService service, ISegMenuService menus, IMemoryCache cache, ILogger<PagoTesoreriaController> logger, IHttpClientFactory httpClients, IBackgroundJobClient jobs, Microsoft.Extensions.Options.IOptions<CjERP.Application.DTOs.WhatsappInbound.MetaWhatsAppSettings> metaWsp) : ControllerBase
 {
     private const string GestorArchivoUrl = "https://www.elnk.uno/cjmultimedia/mgr001.php";
     private async Task<bool> PuedeAsync()
@@ -190,7 +190,9 @@ public sealed class PagoTesoreriaController(PagoTesoreriaService service, ISegMe
         try
         {
             var ids = correlativos.Distinct().ToArray();
-            if (ids.Length > 0) jobs.Enqueue<CjERP.Api.Jobs.PagoWhatsappAvisoJob>(j => j.EnviarAsync(ids));
+            // El flag viaja con el job: cualquier servidor Hangfire que lo ejecute aplica el mismo criterio que este.
+            var resumenActivo = metaWsp.Value.PagoResumenActivo;
+            if (ids.Length > 0) jobs.Enqueue<CjERP.Api.Jobs.PagoWhatsappAvisoJob>(j => j.EnviarAsync(ids, resumenActivo));
         }
         catch (Exception ex) { logger.LogError(ex, "No se pudo encolar el aviso de pago por WhatsApp."); }
     }

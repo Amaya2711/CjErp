@@ -45,7 +45,7 @@ public sealed class PagoWhatsappAvisoService(
         public string? Detalle { get; set; }
     }
 
-    public async Task<int> EnviarAsync(IReadOnlyCollection<int> correlativos, CancellationToken cancellationToken = default)
+    public async Task<int> EnviarAsync(IReadOnlyCollection<int> correlativos, bool? resumenActivo = null, CancellationToken cancellationToken = default)
     {
         var ids = correlativos.Distinct().Where(x => x > 0).ToArray();
         if (ids.Length == 0) return 0;
@@ -85,7 +85,7 @@ public sealed class PagoWhatsappAvisoService(
                 """, new { ids, desde = DateTime.UtcNow.AddHours(-5) - VentanaPagoReciente }, cancellationToken: cancellationToken))).ToList();
         }
 
-        if (cfg.PagoResumenActivo)
+        if (resumenActivo ?? cfg.PagoResumenActivo)
         {
             // Con el resumen diario activo solo se avisa al instante el recibo de monto alto; el resto sale en el resumen del dia siguiente.
             // Umbral por moneda (Constante 'monto_envio wsp', Correlativo = TipoMoneda): se compara TotalPagar en su moneda real, sin convertir.

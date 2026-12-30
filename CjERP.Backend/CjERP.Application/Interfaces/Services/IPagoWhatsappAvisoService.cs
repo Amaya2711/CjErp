@@ -7,7 +7,11 @@ public interface IPagoWhatsappAvisoService
     /// Envia el aviso de los recibos que pasaron a PAGADO hace poco y aun no se avisaron.
     /// Nunca lanza por un fallo de envio: lo deja en dbo.PagoWhatsappLog. Devuelve cuantos avisos se enviaron.
     /// </summary>
-    Task<int> EnviarAsync(IReadOnlyCollection<int> correlativos, CancellationToken cancellationToken = default);
+    /// <param name="resumenActivo">
+    /// Si el resumen diario esta activo. Lo decide quien encola el aviso (el servidor que registro el pago) para que el filtro de monto
+    /// no dependa del servidor Hangfire que ejecute el job (un backend local comparte la cola con Railway). null = usa la configuracion local.
+    /// </param>
+    Task<int> EnviarAsync(IReadOnlyCollection<int> correlativos, bool? resumenActivo = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Envia el resumen de los recibos pagados un dia (por defecto el dia anterior, hora de Lima), un mensaje por solicitante,
