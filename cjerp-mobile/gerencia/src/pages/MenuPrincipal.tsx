@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useSession } from "@cjerp/shared";
+import { ControlTamano, useSession } from "@cjerp/shared";
 import { consultarContadores, consultarMenusPermitidos, type Bandeja, type Contadores, type MenusPermitidos } from "../api/gerenciaApi";
 import { useBandeja } from "../bandeja";
 import logo from "../assets/cj-telecom-logo.png";
@@ -69,6 +69,8 @@ export default function MenuPrincipal() {
       </div>
 
       {permitidos && opciones.length === 0 && <p className="aviso">No tiene opciones de Gerencia asignadas. Solicite el permiso por menú.</p>}
+
+      <ControlTamano />
 
       <nav className="menu-opciones" aria-label="Opciones de Gerencia">
         {opciones.map((o) => (

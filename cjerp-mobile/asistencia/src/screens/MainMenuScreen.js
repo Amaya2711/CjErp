@@ -3,6 +3,7 @@ import { View, StyleSheet, Dimensions } from 'react-native';
 import { Button, Card, Text } from 'react-native-paper';
 import { UserContext } from '../context/UserContext';
 import { clearSessionToken } from '../api/http';
+import ControlTamano from '../components/ControlTamano';
 
 const SEGMENTS = 8;
 
@@ -31,6 +32,7 @@ export default function MainMenuScreen({ navigation }) {
           </View>
         ))}
       </View>
+      <ControlTamano />
       <Button mode="outlined" onPress={handleLogout} style={styles.logoutButton}>
         Salir / Cerrar sesión
       </Button>

@@ -23,7 +23,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 .screen {
-  min-height: 100dvh;
+  min-height: calc(100dvh / var(--escala, 1));
   display: grid;
   place-items: center;
   padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
@@ -140,7 +140,7 @@ button:disabled { opacity: 0.55; }
 .error { color: var(--error); margin: 0; }
 
 /* Despachos */
-.lista { min-height: 100dvh; padding: max(12px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; max-width: 560px; margin: 0 auto; }
+.lista { min-height: calc(100dvh / var(--escala, 1)); padding: max(12px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; max-width: 560px; margin: 0 auto; }
 .barra {
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
   background: var(--marino); color: #fff; border-radius: 12px; padding: 12px 14px;
@@ -278,3 +278,9 @@ button.peligro { background: var(--error); }
 .recibo:first-child { border-top: 0; }
 input[type="search"] { width: 100%; }
 .aviso-estado { font-weight: 600; background: #e8f1fd; color: #144a85; border-left-color: #1d6fb8; }
+
+/* Tamaño de la interfaz elegido por el usuario (A− / A+ → --escala). */
+#root { zoom: var(--escala, 1); }
+.tamano { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.tamano button { padding: 6px 10px; min-width: 0; font-size: .85rem; }
+.tamano-restablecer { min-width: 52px; }

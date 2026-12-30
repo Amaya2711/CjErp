@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useSession } from "@cjerp/shared";
+import { ControlTamano, useSession } from "@cjerp/shared";
 import { usePreparados } from "../preparados";
 import { useEnviados } from "../enviados";
 import { useExcedentes } from "../excedentes";
@@ -51,6 +51,8 @@ export default function MenuPrincipal() {
       </div>
 
       {permitidos && opciones.length === 0 && <p className="aviso">No tiene opciones de logística asignadas. Solicite el permiso por menú.</p>}
+
+      <ControlTamano />
 
       <nav className="menu-opciones" aria-label="Opciones de logística">
         {opciones.map((o) => (

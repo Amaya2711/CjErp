@@ -12,6 +12,7 @@ import { initLocalDatabase } from './src/db/initLocalDatabase';
 import { clearSessionToken, setUnauthorizedHandler } from './src/api/http';
 
 import { UserContext, UserProvider } from './src/context/UserContext';
+import { EscalaUiProvider } from './src/context/EscalaUiContext';
 
 const INACTIVITY_MS = 5 * 60 * 1000;
 
@@ -179,7 +180,9 @@ function AppContent() {
 export default function App() {
   return (
     <UserProvider>
-      <AppContent />
+      <EscalaUiProvider>
+        <AppContent />
+      </EscalaUiProvider>
     </UserProvider>
   );
 }

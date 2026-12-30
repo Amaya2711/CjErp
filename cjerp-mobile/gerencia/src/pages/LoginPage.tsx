@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { consumeSessionNotice, getErrorMessage, getHttpStatus, useSession } from "@cjerp/shared";
+import { ControlTamano, consumeSessionNotice, getErrorMessage, getHttpStatus, useSession } from "@cjerp/shared";
 import logo from "../assets/cj-telecom-logo.png";
 
 /** La clave del backend admite como máximo 10 caracteres (parámetro @pClave NVARCHAR(10) de sp_ValidarUsuario). */
@@ -130,6 +130,8 @@ export default function LoginPage() {
             {busy ? "Verificando…" : "Ingresar"}
           </button>
         </form>
+
+        <ControlTamano />
 
         {import.meta.env.DEV && <small className="entorno">Entorno de desarrollo</small>}
       </div>

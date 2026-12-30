@@ -6,6 +6,7 @@ import axios from 'axios/dist/browser/axios.cjs';
 import { BASE_URL, APP_CODIGO } from '../config';
 import { setSessionToken } from '../api/http';
 import { UserContext } from '../context/UserContext';
+import ControlTamano from '../components/ControlTamano';
 
 // Carga segura de expo-network (no web)
 let Network = null;
@@ -134,6 +135,7 @@ export default function LoginScreen({ navigation }) {
               </Button>
             </Card.Content>
           </Card>
+          <ControlTamano />
           <Snackbar
             visible={!!error}
             onDismiss={() => setError('')}

@@ -5,3 +5,5 @@ export * from "./jwt";
 export * from "./session";
 export * from "./storage";
 export * from "./sessionNotice";
+export * from "./escalaUi";
+export * from "./ControlTamano";

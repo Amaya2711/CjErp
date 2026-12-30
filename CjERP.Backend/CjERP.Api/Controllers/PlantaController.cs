@@ -116,7 +116,10 @@ public sealed class PlantaController : ControllerBase
         if (tipo != "anexo" && (string.IsNullOrEmpty(nro) || string.IsNullOrEmpty(pos)))
             return BadRequest(new { success = false, message = "Faltan el numero de solicitud o la posicion." });
 
-        if (!_sharePoint.FolderPaths.ContainsKey("planta"))
+        // Carpeta propia (FolderPaths:planta); si no esta configurada se usa la de despachos (Solicitudes), igual que envios/excedentes.
+        var claveCarpeta = _sharePoint.FolderPaths.ContainsKey("planta") ? "planta"
+                         : _sharePoint.FolderPaths.ContainsKey("despachos") ? "despachos" : null;
+        if (claveCarpeta is null)
             return BadRequest(new { success = false, message = "Falta configurar SharePoint:FolderPaths:planta en el servidor." });
 
         var id = Guid.NewGuid().ToString("N")[..8];
@@ -127,7 +130,7 @@ public sealed class PlantaController : ControllerBase
         {
             var resultado = await _uploads.UploadExpenseInvoiceAsync(
                 request.Archivo,
-                new ExpenseInvoiceUploadContext(null, referencia, string.IsNullOrEmpty(pos) ? null : pos, ResolveUsuario(), null, "planta", tipo, nombreBase),
+                new ExpenseInvoiceUploadContext(null, referencia, string.IsNullOrEmpty(pos) ? null : pos, ResolveUsuario(), null, claveCarpeta, tipo, nombreBase),
                 ct);
 
             if (resultado.StoragePath.Length > MaxRutaImagen)
