@@ -101,7 +101,8 @@ internal sealed class RequiereMenuFilter : IAsyncActionFilter
         // (Seguridad / Permisos de acciones). El rol unicamente da pertenencia a la app; si no, un rol compartido daria todas las
         // opciones a todos sus usuarios.
         var soloIndividual = _codigoMenu.StartsWith("MOB_LOG_", StringComparison.OrdinalIgnoreCase)
-            || _codigoMenu.StartsWith("MOB_GER_", StringComparison.OrdinalIgnoreCase);
+            || _codigoMenu.StartsWith("MOB_GER_", StringComparison.OrdinalIgnoreCase)
+            || _codigoMenu.StartsWith("MOB_TI_", StringComparison.OrdinalIgnoreCase);
         foreach (var idRol in soloIndividual ? Array.Empty<int>() : acceso.Roles)
         {
             var permisos = await ObtenerPermisosAsync(idRol);
