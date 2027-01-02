@@ -295,6 +295,7 @@ builder.Services.AddScoped<IVacacionesCorreoService, VacacionesCorreoService>();
 builder.Services.AddScoped<IBeneficioService, BeneficioService>();
 builder.Services.AddScoped<ISctrPersonalService, SctrPersonalService>();
 builder.Services.AddScoped<IContrataService, ContrataService>();
+builder.Services.AddScoped<ITiScriptsService, TiScriptsService>();
 builder.Services.AddScoped<ISctrPolizaService, SctrPolizaService>();
 builder.Services.AddScoped<CjERP.Api.Services.IEmpleadoDniService, CjERP.Api.Services.EmpleadoDniService>();
 builder.Services.AddScoped<IDescansoService, DescansoService>();
